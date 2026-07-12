@@ -19,11 +19,11 @@ On a fresh Ubuntu VPS:
 3. `./scripts/ovek-vps-install.sh`
 4. `./scripts/ovek-vps-check.sh`
 
-Expected: `ovek.service` is enabled and running, `podman-restart.service` is enabled for reboot recovery, the runtime-only stack pulls and starts Brain and Traefik, the pinned PocketBase image is available for managed databases, and the read-only preflight check passes through Brain's public health endpoint. The default VPS stack does not build Brain locally or start server-side builder services.
+Expected: `ovek.service` is enabled and running, `podman-restart.service` is enabled for reboot recovery, the runtime-only stack pulls and starts Brain and Traefik, the pinned PocketBase image is available for managed databases, and the read-only preflight check passes through Brain's public health endpoint. The default VPS stack always runs Brain with production authentication, disables Traefik's insecure API/dashboard, publishes no dashboard port, does not build Brain locally, and does not start server-side builder services.
 
 By default, the installer pulls `ghcr.io/massivemoose/ovek-brain:<current-git-sha>` and uses `ghcr.io/massivemoose/ovek-pocketbase:v0.38.1` for managed project databases. To test different published images, set `OVEK_BRAIN_IMAGE` or `OVEK_POCKETBASE_IMAGE` when running the installer.
 
-On success, the installer prints the next preflight, SSH tunnel, and laptop auth bootstrap commands. Re-running the installer preserves existing `/etc/ovek/ovek.env` secrets and existing runtime data under `/var/lib/ovek`.
+On success, the installer prints the next preflight, SSH tunnel, and laptop auth bootstrap commands. Re-running the installer preserves existing `/etc/ovek/ovek.env` secrets and existing runtime data under `/var/lib/ovek`, then force-recreates Brain and Traefik from the current production compose file. Existing auth-mode or development API-key entries in the preserved env file are ignored by the production stack. An older installation that relied on development auth must bootstrap its production owner after upgrading.
 
 If the preflight reports that sudo cannot run non-interactively:
 

@@ -4,7 +4,6 @@ services:
     container_name: traefik
     command:
       - "--log.level=INFO"
-      - "--api.insecure=true"
       - "--providers.file.directory=/var/lib/ovek/traefik/dynamic"
       - "--providers.file.watch=true"
       - "--entrypoints.web.address=:80"
@@ -16,7 +15,6 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "8080:8080"
     volumes:
       - "./brain_data/traefik/dynamic:/var/lib/ovek/traefik/dynamic:ro,z"
       - "./brain_data/traefik/acme:/var/lib/ovek/traefik/acme:z"
@@ -29,8 +27,7 @@ services:
     security_opt:
       - "label=disable"
     environment:
-      - OVEK_AUTH_MODE=${OVEK_AUTH_MODE:-dev}
-      - BRAIN_API_KEY=${BRAIN_API_KEY:-dev-brain-key}
+      - OVEK_AUTH_MODE=prod
       - OVEK_SECRETS_KEY=${OVEK_SECRETS_KEY:-}
       - RUNTIME_ENGINE=${RUNTIME_ENGINE:-podman}
       - RUNTIME_HOST=${RUNTIME_HOST:-unix:///run/podman/podman.sock}

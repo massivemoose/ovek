@@ -46,6 +46,9 @@ Use this checklist before asking public MVP users for feedback on Ovek's capsule
 - [ ] Confirm the installer prints copy/pasteable preflight, SSH tunnel, and auth bootstrap next commands.
 - [ ] Run the read-only preflight and follow any printed `suggest:` command before retrying:
   `./scripts/ovek-vps-check.sh`
+- [ ] Confirm preflight reports that Brain uses production authentication.
+- [ ] Confirm preflight reports that Traefik's insecure API/dashboard is disabled.
+- [ ] Confirm `sudo podman port traefik` does not publish container port `8080/tcp`.
 - [ ] Confirm preflight does not warn about a tiny no-swap host, or document that the test intentionally uses a larger VPS.
 - [ ] Confirm preflight reaches Brain through the public health endpoint before CLI auth bootstrap.
 - [ ] Complete [vps-trial.md](vps-trial.md) over an SSH tunnel.

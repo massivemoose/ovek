@@ -70,4 +70,6 @@ Credentials are encrypted at rest in Brain's data directory. API and CLI list ou
 
 The current VPS trial reaches Brain through an SSH tunnel, for example `http://brain.localhost:8088`. Keep that tunnel private to your machine and treat local CLI profiles as secrets because they contain Brain API keys.
 
+The production VPS stack always runs Brain in production auth mode and does not pass the development `BRAIN_API_KEY`. It also disables Traefik's insecure API/dashboard and does not publish dashboard port 8080. Development auth and the local Traefik dashboard remain limited to the local and legacy builder compose stacks.
+
 Do not expose Brain directly on the public internet without TLS and a deliberate domain configuration. The next TLS/domain stack is scoped in [tls-domain-design.md](tls-domain-design.md).

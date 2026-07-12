@@ -287,6 +287,44 @@ check_containers() {
 	fi
 }
 
+check_runtime_security() {
+	if [ "${sudo_ready}" != "1" ]; then
+		fail_with_suggestion "cannot inspect runtime security without non-interactive sudo" "sudo -v"
+		return
+	fi
+
+	if ! brain_env="$(run_priv podman inspect --format '{{range .Config.Env}}{{println .}}{{end}}' brain 2>/dev/null)"; then
+		fail_with_suggestion "cannot inspect Brain authentication mode" "sudo podman inspect brain"
+		return
+	fi
+	brain_auth_modes="$(printf '%s\n' "${brain_env}" | awk -F= '$1 == "OVEK_AUTH_MODE" {print substr($0, index($0, "=") + 1)}')"
+	if [ "${brain_auth_modes}" = "prod" ]; then
+		ok "Brain uses production authentication"
+	else
+		fail_with_suggestion "Brain is not running with production authentication" "./scripts/ovek-vps-install.sh"
+	fi
+
+	if ! traefik_command="$(run_priv podman inspect --format '{{range .Config.Cmd}}{{println .}}{{end}}' traefik 2>/dev/null)"; then
+		fail_with_suggestion "cannot inspect Traefik command arguments" "sudo podman inspect traefik"
+		return
+	fi
+	if printf '%s\n' "${traefik_command}" | grep -Fxq -- '--api.insecure=true'; then
+		fail_with_suggestion "Traefik insecure API/dashboard is enabled" "./scripts/ovek-vps-install.sh"
+	else
+		ok "Traefik insecure API/dashboard is disabled"
+	fi
+
+	if ! traefik_ports="$(run_priv podman port traefik 2>/dev/null)"; then
+		fail_with_suggestion "cannot inspect Traefik published ports" "sudo podman port traefik"
+		return
+	fi
+	if printf '%s\n' "${traefik_ports}" | grep -Eq '^8080/tcp([[:space:]]|$)'; then
+		fail_with_suggestion "Traefik dashboard port 8080 is published" "./scripts/ovek-vps-install.sh"
+	else
+		ok "Traefik dashboard port 8080 is not published"
+	fi
+}
+
 check_brain() {
 	if ! command -v curl >/dev/null 2>&1; then
 		fail "curl is not installed or not on PATH"
@@ -318,6 +356,7 @@ main() {
 	check_env_file
 	check_public_hosting
 	check_containers
+	check_runtime_security
 	check_brain
 
 	if [ "${warnings}" -gt 0 ]; then
