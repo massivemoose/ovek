@@ -25,14 +25,14 @@ type workflowProcessor interface {
 type workflowManager struct {
 	db        *sql.DB
 	processor workflowProcessor
-	queue     chan string
+	wake      chan struct{}
 }
 
 func newWorkflowManager(db *sql.DB, processor workflowProcessor) *workflowManager {
 	return &workflowManager{
 		db:        db,
 		processor: processor,
-		queue:     make(chan string, workflowQueueSize),
+		wake:      make(chan struct{}, 1),
 	}
 }
 
@@ -45,46 +45,51 @@ func (manager *workflowManager) Start(ctx context.Context, runtime workflowRecov
 		return err
 	}
 
-	runIDs, err := listQueuedWorkflowRunIDs(manager.db)
-	if err != nil {
-		return err
-	}
-
 	go manager.run(ctx)
-
-	for _, runID := range runIDs {
-		manager.Enqueue(runID)
-	}
-
+	manager.Enqueue("")
 	return nil
 }
 
-func (manager *workflowManager) Enqueue(runID string) {
-	manager.queue <- runID
+func (manager *workflowManager) Enqueue(_ string) {
+	select {
+	case manager.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (manager *workflowManager) run(ctx context.Context) {
+	// A sweep recovers committed inserts whose caller never sent its wake-up.
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 	for {
+		if ctx.Err() != nil {
+			return
+		}
+		runID, found, err := claimNextQueuedWorkflowRun(ctx, manager.db)
+		if err != nil {
+			log.Printf("failed to claim queued workflow run: %v", err)
+			// Ignore wake-ups until the next tick so a DB outage cannot spin.
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			continue
+		}
+		if found {
+			manager.processClaimedRun(ctx, runID)
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case runID := <-manager.queue:
-			manager.processRun(ctx, runID)
+		case <-manager.wake:
+		case <-ticker.C:
 		}
 	}
 }
 
-func (manager *workflowManager) processRun(ctx context.Context, runID string) {
-	startedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	claimed, err := claimQueuedWorkflowRun(manager.db, runID, startedAt)
-	if err != nil {
-		log.Printf("failed to claim workflow run %s: %v", runID, err)
-		return
-	}
-	if !claimed {
-		return
-	}
-
+func (manager *workflowManager) processClaimedRun(ctx context.Context, runID string) {
 	run, err := getWorkflowRunByID(ctx, manager.db, runID)
 	if err != nil {
 		finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
@@ -114,38 +119,6 @@ func (manager *workflowManager) processRun(ctx context.Context, runID string) {
 	}
 }
 
-func listQueuedWorkflowRunIDs(db *sql.DB) ([]string, error) {
-	return listWorkflowRunIDsByStatus(db, workflowRunStatusQueued)
-}
-
-func listWorkflowRunIDsByStatus(db *sql.DB, status string) ([]string, error) {
-	rows, err := db.Query(
-		`SELECT id
-		 FROM workflow_runs
-		 WHERE status = ?
-		 ORDER BY created_at ASC`,
-		status,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("list %s workflow runs: %w", status, err)
-	}
-	defer rows.Close()
-
-	var runIDs []string
-	for rows.Next() {
-		var runID string
-		if err := rows.Scan(&runID); err != nil {
-			return nil, fmt.Errorf("scan %s workflow run ID: %w", status, err)
-		}
-		runIDs = append(runIDs, runID)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate %s workflow runs: %w", status, err)
-	}
-
-	return runIDs, nil
-}
-
 func recoverInterruptedWorkflowRuns(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, `UPDATE workflow_runs SET status = ?, finished_at = ?, error_message = ? WHERE status IN (?, ?)`, workflowRunStatusFailed, time.Now().UTC().Format(time.RFC3339Nano), interruptedWorkflowRunErrorMessage, workflowRunStatusPreparing, workflowRunStatusRunning)
 	if err != nil {
@@ -154,26 +127,20 @@ func recoverInterruptedWorkflowRuns(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-func claimQueuedWorkflowRun(db *sql.DB, runID string, startedAt string) (bool, error) {
-	result, err := db.Exec(
-		`UPDATE workflow_runs
-		 SET status = ?, started_at = ?, error_message = NULL
-		 WHERE id = ? AND status = ?`,
-		workflowRunStatusRunning,
-		startedAt,
-		runID,
-		workflowRunStatusQueued,
-	)
-	if err != nil {
-		return false, fmt.Errorf("claim queued workflow run: %w", err)
+func claimNextQueuedWorkflowRun(ctx context.Context, db *sql.DB) (string, bool, error) {
+	var runID string
+	err := db.QueryRowContext(ctx, `UPDATE workflow_runs
+        SET status = ?, started_at = ?, error_message = NULL
+        WHERE id = (SELECT id FROM workflow_runs WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT 1)
+          AND status = ?
+        RETURNING id`, workflowRunStatusRunning, time.Now().UTC().Format(time.RFC3339Nano), workflowRunStatusQueued, workflowRunStatusQueued).Scan(&runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
 	}
-
-	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("read claimed workflow run rows affected: %w", err)
+		return "", false, fmt.Errorf("claim next queued workflow run: %w", err)
 	}
-
-	return rowsAffected == 1, nil
+	return runID, true, nil
 }
 
 func markWorkflowRunSucceeded(db *sql.DB, runID string, finishedAt string, result workflowRunResult) error {

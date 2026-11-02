@@ -57,6 +57,11 @@ runs and token creation with 404; an old revoked trigger token returns 401.
 - Scheduled runs are evaluated by Brain in UTC.
 - Scheduled overlap is skipped; manual/API overlap queues until the workflow queue cap.
 - Default queue cap is `64` per workflow.
+- SQLite holds the durable queue; notification capacity does not limit the backlog.
+- One workflow worker claims queued runs oldest first, with run ID as the tiebreaker.
+  Requests and scheduled ticks return after durable admission without waiting for
+  earlier executions. A one-second sweep discovers committed runs even if their
+  wake-up notification was missed and retries transient claim errors.
 - Default execution timeout is 10 minutes. Brain admins can override the install-wide default with `OVEK_WORKFLOW_RUN_TIMEOUT`, using Go duration syntax such as `5m`, `30m`, or `1h`.
 - App capsules receive `OVEK_BRAIN_URL`, and trigger tokens can enqueue one scoped workflow without exposing a full Brain API key.
 - Project removal deletes workflow definitions, workflow run rows, managed workflow logs, and outstanding workflow containers. It does not delete workflow images.

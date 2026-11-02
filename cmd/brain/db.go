@@ -285,6 +285,11 @@ CREATE UNIQUE INDEX idx_workflow_runs_idempotency
 		name:    "preserve removed workflow history",
 		upSQL:   `ALTER TABLE workflows ADD COLUMN deleted_at TEXT;`,
 	},
+	{
+		version: 11,
+		name:    "index durable workflow dispatch",
+		upSQL:   `CREATE INDEX idx_workflow_runs_status_created ON workflow_runs(status, created_at, id);`,
+	},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {

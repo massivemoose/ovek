@@ -14,7 +14,6 @@ import (
 
 const (
 	defaultWorkflowQueueCap = 64
-	workflowQueueSize       = 64
 
 	workflowRunStatusQueued    = brainapi.WorkflowRunStatusQueued
 	workflowRunStatusPreparing = brainapi.WorkflowRunStatusPreparing
