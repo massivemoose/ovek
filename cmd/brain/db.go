@@ -280,6 +280,11 @@ CREATE UNIQUE INDEX idx_workflow_runs_idempotency
 	WHERE idempotency_key IS NOT NULL AND idempotency_key != '';
 `,
 	},
+	{
+		version: 10,
+		name:    "preserve removed workflow history",
+		upSQL:   `ALTER TABLE workflows ADD COLUMN deleted_at TEXT;`,
+	},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {

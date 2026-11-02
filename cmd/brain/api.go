@@ -50,6 +50,7 @@ const (
 	errorCodeInvalidWorkflowName          = "invalid_workflow_name"
 	errorCodeInvalidWorkflow              = "invalid_workflow"
 	errorCodeWorkflowNotFound             = "workflow_not_found"
+	errorCodeWorkflowActive               = "workflow_active"
 	errorCodeWorkflowFailed               = "workflow_failed"
 	errorCodeWorkflowRunNotFound          = "workflow_run_not_found"
 	errorCodeWorkflowQueueFull            = "workflow_queue_full"

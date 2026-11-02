@@ -33,6 +33,7 @@ const (
 var (
 	errWorkflowNotFound  = errors.New("workflow not found")
 	errWorkflowQueueFull = errors.New("workflow queue full")
+	errWorkflowActive    = errors.New("disable the schedule and wait for queued or running work to finish before removing this workflow")
 )
 
 type createWorkflowRunOptions struct {
@@ -69,14 +70,6 @@ func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflow
 		return workflowDefinition{}, err
 	}
 
-	existing, found, err := getWorkflowDefinitionTx(ctx, tx, workflow.ProjectName, workflow.Name)
-	if err != nil {
-		return workflowDefinition{}, err
-	}
-	if found {
-		createdAt = existing.CreatedAt
-	}
-
 	if _, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO workflows(project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at)
@@ -88,6 +81,7 @@ func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflow
 			schedule = excluded.schedule,
 			queue_cap = excluded.queue_cap,
 			enabled = excluded.enabled,
+			deleted_at = NULL,
 			updated_at = excluded.updated_at`,
 		workflow.ProjectName,
 		workflow.Name,
@@ -101,6 +95,10 @@ func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflow
 		now,
 	); err != nil {
 		return workflowDefinition{}, fmt.Errorf("upsert workflow: %w", err)
+	}
+
+	if err := tx.QueryRowContext(ctx, `SELECT created_at FROM workflows WHERE project_name = ? AND name = ?`, workflow.ProjectName, workflow.Name).Scan(&createdAt); err != nil {
+		return workflowDefinition{}, fmt.Errorf("read workflow creation time: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -126,7 +124,7 @@ func listWorkflowDefinitions(ctx context.Context, db *sql.DB, projectName string
 		ctx,
 		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at
 		 FROM workflows
-		 WHERE project_name = ?
+		 WHERE project_name = ? AND deleted_at IS NULL
 		 ORDER BY name ASC`,
 		projectName,
 	)
@@ -172,7 +170,7 @@ func getWorkflowDefinitionQuery(ctx context.Context, queryer workflowQueryer, pr
 			ctx,
 			`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at
 			 FROM workflows
-			 WHERE project_name = ? AND name = ?`,
+			 WHERE project_name = ? AND name = ? AND deleted_at IS NULL`,
 			projectName,
 			workflowName,
 		),
@@ -194,31 +192,34 @@ func deleteWorkflowDefinition(ctx context.Context, db *sql.DB, projectName strin
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(
-		ctx,
-		`DELETE FROM workflow_trigger_tokens WHERE project_name = ? AND workflow_name = ?`,
-		projectName,
-		workflowName,
-	); err != nil {
-		return fmt.Errorf("delete workflow trigger tokens: %w", err)
-	}
-
-	result, err := tx.ExecContext(
-		ctx,
-		`DELETE FROM workflows WHERE project_name = ? AND name = ?`,
-		projectName,
-		workflowName,
-	)
-	if err != nil {
-		return fmt.Errorf("delete workflow: %w", err)
-	}
-	if err := requireUpdatedRow(result, "delete workflow"); err != nil {
+	var deletedAt sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT deleted_at FROM workflows WHERE project_name = ? AND name = ?`, projectName, workflowName).Scan(&deletedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		return errWorkflowNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("find workflow for removal: %w", err)
+	}
+	if deletedAt.Valid {
+		return nil
+	}
+	active, err := countActiveWorkflowRuns(ctx, tx, projectName, workflowName)
+	if err != nil {
+		return err
+	}
+	if active > 0 {
+		return errWorkflowActive
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := tx.ExecContext(ctx, `UPDATE workflows SET deleted_at = ?, updated_at = ?, enabled = 0 WHERE project_name = ? AND name = ?`, now, now, projectName, workflowName); err != nil {
+		return fmt.Errorf("remove workflow: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workflow_trigger_tokens SET revoked_at = ? WHERE project_name = ? AND workflow_name = ? AND revoked_at IS NULL`, now, projectName, workflowName); err != nil {
+		return fmt.Errorf("revoke workflow trigger tokens: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit workflow delete transaction: %w", err)
 	}
-
 	return nil
 }
 
@@ -296,6 +297,16 @@ func createQueuedWorkflowRunWithOptions(ctx context.Context, db *sql.DB, project
 	if !found {
 		return workflowRun{}, false, errWorkflowNotFound
 	}
+	// Authentication may have completed before removal revoked this token.
+	if triggerTokenID != "" {
+		var valid int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM workflow_trigger_tokens WHERE id = ? AND project_name = ? AND workflow_name = ? AND revoked_at IS NULL`, triggerTokenID, projectName, workflowName).Scan(&valid); err != nil {
+			return workflowRun{}, false, fmt.Errorf("recheck workflow trigger token: %w", err)
+		}
+		if valid != 1 {
+			return workflowRun{}, false, errInvalidWorkflowTriggerToken
+		}
+	}
 
 	if idempotencyKey != "" {
 		existingRun, found, err := getWorkflowRunByIdempotencyKeyTx(ctx, tx, projectName, workflowName, idempotencyKey)
@@ -361,7 +372,7 @@ func createScheduledWorkflowRun(ctx context.Context, db *sql.DB, projectName str
 	if err != nil {
 		return workflowRun{}, err
 	}
-	if !found {
+	if !found || !workflow.Enabled || workflow.Schedule == "" {
 		return workflowRun{}, errWorkflowNotFound
 	}
 

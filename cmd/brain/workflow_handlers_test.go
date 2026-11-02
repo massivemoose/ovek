@@ -112,8 +112,8 @@ func TestWorkflowDefinitionAPISetListGetAndDelete(t *testing.T) {
 		t.Fatalf("expected delete status %d, got %d with body %q", http.StatusNoContent, deleteRecorder.Code, deleteRecorder.Body.String())
 	}
 
-	if count := queryCount(t, db, "SELECT COUNT(1) FROM workflows WHERE project_name = 'demo-app'"); count != 0 {
-		t.Fatalf("expected workflow row to be deleted, got %d", count)
+	if count := queryCount(t, db, "SELECT COUNT(1) FROM workflows WHERE project_name = 'demo-app' AND deleted_at IS NULL"); count != 0 {
+		t.Fatalf("expected workflow to be hidden after removal, got %d", count)
 	}
 }
 

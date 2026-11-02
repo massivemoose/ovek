@@ -71,6 +71,7 @@ func TestCreateScheduledWorkflowRunSkipsOverlap(t *testing.T) {
 		RuntimeImageID: "sha256:image-id",
 		QueueCap:       1,
 		Enabled:        true,
+		Schedule:       "@hourly",
 	})
 	if _, err := createQueuedWorkflowRun(context.Background(), db, "demo-app", "digest", workflowRunTriggerManual); err != nil {
 		t.Fatalf("expected active workflow run to be created, got error: %v", err)

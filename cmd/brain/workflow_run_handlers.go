@@ -81,6 +81,10 @@ func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueue
 			writeJSONError(w, http.StatusNotFound, errorCodeWorkflowNotFound, "workflow not found")
 			return
 		}
+		if errors.Is(err, errInvalidWorkflowTriggerToken) {
+			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
+			return
+		}
 		if errors.Is(err, errWorkflowQueueFull) {
 			writeJSONError(w, http.StatusTooManyRequests, errorCodeWorkflowQueueFull, "workflow queue full")
 			return

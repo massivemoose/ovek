@@ -33,6 +33,22 @@ ovek workflow token list <project> <workflow>
 ovek workflow token rm <project> <workflow> <token-id>
 ```
 
+## Removing a workflow
+
+`ovek workflow rm <project> <name>` hides the definition, disables its schedule,
+and revokes its trigger tokens. Historical runs and log links remain readable.
+Removal does not cancel work: queued, preparing, or running work returns HTTP
+409 (`workflow_active`) without changing the definition or tokens. Disable the
+schedule by setting the same image again without `--schedule`, and wait for
+existing work to finish before removing it. Disabling a schedule does not discard queued work.
+
+Repeating removal succeeds; a name that never existed returns 404. Explicitly
+setting the same name again reactivates it with the new definition and its
+original creation time. Old tokens remain revoked and historical run snapshots
+remain unchanged. An existing idempotency key still identifies its original run
+after recreation; use a new key for a new action. Removed definitions reject new
+runs and token creation with 404; an old revoked trigger token returns 401.
+
 ## Runtime Model
 
 - `workflow set` pulls the image immediately using Ovek registry credentials.

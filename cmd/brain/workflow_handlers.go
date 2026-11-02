@@ -162,6 +162,9 @@ func handleDeleteWorkflowDefinition(db *sql.DB, schedules workflowScheduleContro
 		if err := deleteWorkflowDefinition(r.Context(), db, projectName, workflowName); errors.Is(err, errWorkflowNotFound) {
 			writeJSONError(w, http.StatusNotFound, errorCodeWorkflowNotFound, "workflow not found")
 			return
+		} else if errors.Is(err, errWorkflowActive) {
+			writeJSONError(w, http.StatusConflict, errorCodeWorkflowActive, err.Error())
+			return
 		} else if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, errorCodeWorkflowFailed, "failed to delete workflow")
 			return

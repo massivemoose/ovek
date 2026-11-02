@@ -102,7 +102,8 @@ func listScheduledWorkflowDefinitions(ctx context.Context, db *sql.DB) ([]workfl
 		ctx,
 		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at
 		 FROM workflows
-		 WHERE enabled = 1
+		 WHERE deleted_at IS NULL
+		   AND enabled = 1
 		   AND schedule IS NOT NULL
 		   AND schedule != ''
 		 ORDER BY project_name ASC, name ASC`,
