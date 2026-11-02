@@ -414,23 +414,26 @@ func TestPodmanServiceImagePullerRedactsRegistryCredentialsFromErrors(t *testing
 }
 
 type fakeDockerClient struct {
-	networkInspectName     string
-	networkInspectResponse dockernetwork.Inspect
-	networkInspectErr      error
-	networkCreateCalls     int
-	networkCreateName      string
-	networkCreateOptions   dockernetwork.CreateOptions
-	networkCreateResponse  dockernetwork.CreateResponse
-	networkCreateErr       error
-	networkConnectNetwork  string
-	networkConnectID       string
-	networkConnectConfig   *dockernetwork.EndpointSettings
-	networkConnectErr      error
-	networkRemoveID        string
-	networkRemoveErr       error
-	containerListOptions   dockercontainer.ListOptions
-	containerListResponse  []dockercontainer.Summary
-	containerListErr       error
+	networkInspectName       string
+	networkInspectResponse   dockernetwork.Inspect
+	networkInspectErr        error
+	networkCreateCalls       int
+	networkCreateName        string
+	networkCreateOptions     dockernetwork.CreateOptions
+	networkCreateResponse    dockernetwork.CreateResponse
+	networkCreateErr         error
+	networkConnectNetwork    string
+	networkConnectID         string
+	networkConnectConfig     *dockernetwork.EndpointSettings
+	networkConnectErr        error
+	networkDisconnectNetwork string
+	networkDisconnectID      string
+	networkDisconnectErr     error
+	networkRemoveID          string
+	networkRemoveErr         error
+	containerListOptions     dockercontainer.ListOptions
+	containerListResponse    []dockercontainer.Summary
+	containerListErr         error
 
 	containerInspectName            string
 	containerInspectCalls           int
@@ -511,6 +514,11 @@ func (client *fakeDockerClient) NetworkConnect(_ context.Context, networkID stri
 func (client *fakeDockerClient) NetworkRemove(_ context.Context, networkID string) error {
 	client.networkRemoveID = networkID
 	return client.networkRemoveErr
+}
+
+func (client *fakeDockerClient) NetworkDisconnect(_ context.Context, networkID, containerID string, _ bool) error {
+	client.networkDisconnectNetwork, client.networkDisconnectID = networkID, containerID
+	return client.networkDisconnectErr
 }
 
 func (client *fakeDockerClient) ContainerList(_ context.Context, options dockercontainer.ListOptions) ([]dockercontainer.Summary, error) {

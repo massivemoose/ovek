@@ -55,6 +55,7 @@ type dockerClient interface {
 	NetworkInspect(ctx context.Context, networkID string, options dockernetwork.InspectOptions) (dockernetwork.Inspect, error)
 	NetworkCreate(ctx context.Context, name string, options dockernetwork.CreateOptions) (dockernetwork.CreateResponse, error)
 	NetworkConnect(ctx context.Context, networkID, containerID string, config *dockernetwork.EndpointSettings) error
+	NetworkDisconnect(ctx context.Context, networkID, containerID string, force bool) error
 	NetworkRemove(ctx context.Context, networkID string) error
 	ContainerList(ctx context.Context, options dockercontainer.ListOptions) ([]dockercontainer.Summary, error)
 	ContainerInspect(ctx context.Context, containerID string) (dockercontainer.InspectResponse, error)
@@ -480,11 +481,44 @@ func (runtime *dockerRuntime) RemoveProjectNetwork(ctx context.Context, projectN
 	if networkID == "" {
 		networkID = networkName
 	}
+	if err := runtime.disconnectControlPlaneProjectNetwork(ctx, networkID, networkName); err != nil {
+		return err
+	}
 
 	if err := runtime.client.NetworkRemove(ctx, networkID); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove project network %q: %w", networkName, err)
 	}
 
+	return nil
+}
+
+func (runtime *dockerRuntime) disconnectControlPlaneProjectNetwork(ctx context.Context, networkID, networkName string) error {
+	hostname := runtime.hostname
+	if hostname == nil {
+		hostname = os.Hostname
+	}
+	containerID, err := hostname()
+	if err != nil {
+		return fmt.Errorf("resolve Brain identity for network removal: %w", err)
+	}
+	containerID = strings.TrimSpace(containerID)
+	if containerID == "" {
+		return errors.New("resolve Brain identity for network removal: empty hostname")
+	}
+	container, err := runtime.client.ContainerInspect(ctx, containerID)
+	if cerrdefs.IsNotFound(err) {
+		return nil // Brain can also run outside a container during development.
+	}
+	if err != nil {
+		return fmt.Errorf("inspect Brain before network removal: %w", err)
+	}
+	if container.NetworkSettings == nil || container.NetworkSettings.Networks[networkName] == nil {
+		return nil
+	}
+	// Podman's network removal can leave Brain with a stale project endpoint.
+	if err := runtime.client.NetworkDisconnect(ctx, networkID, containerID, true); err != nil && !cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("disconnect Brain from project network %q: %w", networkName, err)
+	}
 	return nil
 }
 
