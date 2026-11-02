@@ -66,6 +66,24 @@ Private capsule images use Brain-managed registry credentials keyed by registry 
 
 Credentials are encrypted at rest in Brain's data directory. API and CLI list output never includes the token/password. Use the least-privileged pull token your registry supports.
 
+## CLI Request Bounds
+
+Configure an absolute `http://` or `https://` Brain host without URL credentials,
+query parameters, or a fragment. API keys belong in the CLI profile, not the URL.
+The client refuses requests and redirects to another origin, including changes
+to scheme or port, before sending API keys or reauthentication tokens there.
+
+Ordinary requests have a 30-second timeout. Workflow image registration,
+PocketBase initialization, and runtime lifecycle operations have a separate
+10-minute ceiling for image pulls and cleanup. A shorter caller context still
+applies. A timeout does not prove that a mutation did not complete; inspect its
+job/runtime state before retrying.
+
+JSON responses are limited to 4 MiB, error responses to 64 KiB, and non-followed
+logs to 16 MiB. Reduce list limits or use followed logs when needed. Successful
+log streams and PocketBase tunnels remain controlled by their caller context;
+they do not inherit the ordinary timeout or response-size limits.
+
 ## Tunnel And TLS
 
 The current VPS trial reaches Brain through an SSH tunnel, for example `http://brain.localhost:8088`. Keep that tunnel private to your machine and treat local CLI profiles as secrets because they contain Brain API keys.

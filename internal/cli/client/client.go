@@ -11,8 +11,17 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/massivemoose/ovek/internal/brainapi"
+)
+
+const (
+	defaultRequestTimeout   = 30 * time.Second
+	defaultOperationTimeout = 10 * time.Minute
+	maxJSONResponseBytes    = 4 << 20
+	maxTextResponseBytes    = 16 << 20
+	maxErrorResponseBytes   = 64 << 10
 )
 
 var ErrNotConfigured = errors.New("client is not configured")
@@ -40,11 +49,12 @@ func (err *APIError) Error() string {
 }
 
 type Client struct {
-	baseURL      *url.URL
-	apiKey       string
-	reauthToken  string
-	httpClient   *http.Client
-	streamClient *http.Client
+	baseURL         *url.URL
+	apiKey          string
+	reauthToken     string
+	httpClient      *http.Client
+	operationClient *http.Client
+	streamClient    *http.Client
 }
 
 type Option func(*Client)
@@ -52,6 +62,7 @@ type Option func(*Client)
 func WithHTTPClient(httpClient *http.Client) Option {
 	return func(client *Client) {
 		client.httpClient = httpClient
+		client.operationClient = httpClient
 	}
 }
 
@@ -68,21 +79,33 @@ func New(baseURL string, apiKey string, options ...Option) (*Client, error) {
 	}
 
 	parsedURL, err := url.Parse(baseURL)
-	if err != nil {
-		return nil, fmt.Errorf("parse base URL: %w", err)
+	if err != nil || !parsedURL.IsAbs() || parsedURL.Hostname() == "" || parsedURL.User != nil || (strings.ToLower(parsedURL.Scheme) != "http" && strings.ToLower(parsedURL.Scheme) != "https") || parsedURL.RawQuery != "" || parsedURL.Fragment != "" {
+		return nil, errors.New("Brain host must be an absolute HTTP(S) URL without credentials, query or fragment")
 	}
+	parsedURL.Scheme = strings.ToLower(parsedURL.Scheme)
 
 	client := &Client{
-		baseURL:      parsedURL,
-		apiKey:       strings.TrimSpace(apiKey),
-		httpClient:   &http.Client{},
-		streamClient: &http.Client{Timeout: 0},
+		baseURL:         parsedURL,
+		apiKey:          strings.TrimSpace(apiKey),
+		httpClient:      &http.Client{Timeout: defaultRequestTimeout},
+		operationClient: &http.Client{Timeout: defaultOperationTimeout},
+		streamClient:    &http.Client{Timeout: 0},
 	}
 	for _, option := range options {
 		if option != nil {
 			option(client)
 		}
 	}
+
+	client.httpClient = restrictRedirects(client.httpClient)
+	if client.httpClient.Timeout <= 0 {
+		client.httpClient.Timeout = defaultRequestTimeout
+	}
+	client.operationClient = restrictRedirects(client.operationClient)
+	if client.operationClient.Timeout <= 0 {
+		client.operationClient.Timeout = defaultOperationTimeout
+	}
+	client.streamClient = restrictRedirects(client.streamClient)
 
 	return client, nil
 }
@@ -103,7 +126,7 @@ func (client *Client) Ping(ctx context.Context) error {
 		return err
 	}
 
-	body, err := io.ReadAll(response.Body)
+	body, err := readResponseBytes(response.Body, maxJSONResponseBytes)
 	if err != nil {
 		return fmt.Errorf("read ping response: %w", err)
 	}
@@ -137,7 +160,7 @@ func (client *Client) Bootstrap(ctx context.Context, requestBody brainapi.Bootst
 	}
 
 	var bootstrapResponse brainapi.BootstrapAuthResponse
-	if err := json.NewDecoder(response.Body).Decode(&bootstrapResponse); err != nil {
+	if err := decodeJSONResponse(response.Body, &bootstrapResponse); err != nil {
 		return brainapi.BootstrapAuthResponse{}, fmt.Errorf("decode bootstrap response: %w", err)
 	}
 
@@ -167,7 +190,7 @@ func (client *Client) Reauth(ctx context.Context, password string) (brainapi.Rea
 	}
 
 	var reauthResponse brainapi.ReauthResponse
-	if err := json.NewDecoder(response.Body).Decode(&reauthResponse); err != nil {
+	if err := decodeJSONResponse(response.Body, &reauthResponse); err != nil {
 		return brainapi.ReauthResponse{}, fmt.Errorf("decode reauth response: %w", err)
 	}
 
@@ -211,7 +234,7 @@ func (client *Client) CreateAPIKey(ctx context.Context, requestBody brainapi.Cre
 	}
 
 	var apiKeyResponse brainapi.CreateAPIKeyResponse
-	if err := json.NewDecoder(response.Body).Decode(&apiKeyResponse); err != nil {
+	if err := decodeJSONResponse(response.Body, &apiKeyResponse); err != nil {
 		return brainapi.CreateAPIKeyResponse{}, fmt.Errorf("decode API key response: %w", err)
 	}
 
@@ -291,7 +314,7 @@ func (client *Client) UpsertRegistryCredential(ctx context.Context, host string,
 	}
 
 	var credential brainapi.RegistryCredential
-	if err := json.NewDecoder(response.Body).Decode(&credential); err != nil {
+	if err := decodeJSONResponse(response.Body, &credential); err != nil {
 		return brainapi.RegistryCredential{}, fmt.Errorf("decode registry credential response: %w", err)
 	}
 
@@ -413,7 +436,7 @@ func (client *Client) RemoveProjectRuntime(ctx context.Context, projectName stri
 		return err
 	}
 
-	response, err := client.httpClient.Do(request)
+	response, err := client.operationClient.Do(request)
 	if err != nil {
 		return err
 	}
@@ -433,7 +456,7 @@ func (client *Client) postProjectRuntimeMutation(ctx context.Context, projectNam
 		return brainapi.ProjectRuntime{}, err
 	}
 
-	response, err := client.httpClient.Do(request)
+	response, err := client.operationClient.Do(request)
 	if err != nil {
 		return brainapi.ProjectRuntime{}, err
 	}
@@ -444,7 +467,7 @@ func (client *Client) postProjectRuntimeMutation(ctx context.Context, projectNam
 	}
 
 	var runtime brainapi.ProjectRuntime
-	if err := json.NewDecoder(response.Body).Decode(&runtime); err != nil {
+	if err := decodeJSONResponse(response.Body, &runtime); err != nil {
 		return brainapi.ProjectRuntime{}, fmt.Errorf("decode runtime response: %w", err)
 	}
 
@@ -493,7 +516,7 @@ func (client *Client) SetProjectEnvironment(ctx context.Context, projectName str
 	}
 
 	var mutation brainapi.ProjectEnvironmentMutation
-	if err := json.NewDecoder(response.Body).Decode(&mutation); err != nil {
+	if err := decodeJSONResponse(response.Body, &mutation); err != nil {
 		return brainapi.ProjectEnvironmentMutation{}, fmt.Errorf("decode environment mutation response: %w", err)
 	}
 
@@ -522,7 +545,7 @@ func (client *Client) DeleteProjectEnvironment(ctx context.Context, projectName 
 	}
 
 	var mutation brainapi.ProjectEnvironmentMutation
-	if err := json.NewDecoder(response.Body).Decode(&mutation); err != nil {
+	if err := decodeJSONResponse(response.Body, &mutation); err != nil {
 		return brainapi.ProjectEnvironmentMutation{}, fmt.Errorf("decode environment mutation response: %w", err)
 	}
 
@@ -560,7 +583,7 @@ func (client *Client) InitProjectPocketBase(ctx context.Context, projectName str
 	}
 	request.Header.Set("Content-Type", "application/json")
 
-	response, err := client.httpClient.Do(request)
+	response, err := client.operationClient.Do(request)
 	if err != nil {
 		return brainapi.ProjectPocketBaseStatus{}, err
 	}
@@ -571,7 +594,7 @@ func (client *Client) InitProjectPocketBase(ctx context.Context, projectName str
 	}
 
 	var status brainapi.ProjectPocketBaseStatus
-	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
+	if err := decodeJSONResponse(response.Body, &status); err != nil {
 		return brainapi.ProjectPocketBaseStatus{}, fmt.Errorf("decode PocketBase init response: %w", err)
 	}
 
@@ -632,7 +655,7 @@ func (client *Client) CreateDeployment(ctx context.Context, projectName string, 
 	}
 
 	var job brainapi.Job
-	if err := json.NewDecoder(response.Body).Decode(&job); err != nil {
+	if err := decodeJSONResponse(response.Body, &job); err != nil {
 		return brainapi.Job{}, fmt.Errorf("decode deployment response: %w", err)
 	}
 
@@ -667,7 +690,7 @@ func (client *Client) CreateRun(ctx context.Context, projectName string, request
 	}
 
 	var job brainapi.Job
-	if err := json.NewDecoder(response.Body).Decode(&job); err != nil {
+	if err := decodeJSONResponse(response.Body, &job); err != nil {
 		return brainapi.Job{}, fmt.Errorf("decode run response: %w", err)
 	}
 
@@ -700,7 +723,7 @@ func (client *Client) UpsertWorkflow(ctx context.Context, projectName string, wo
 	}
 	request.Header.Set("Content-Type", "application/json")
 
-	response, err := client.httpClient.Do(request)
+	response, err := client.operationClient.Do(request)
 	if err != nil {
 		return brainapi.Workflow{}, err
 	}
@@ -711,7 +734,7 @@ func (client *Client) UpsertWorkflow(ctx context.Context, projectName string, wo
 	}
 
 	var workflow brainapi.Workflow
-	if err := json.NewDecoder(response.Body).Decode(&workflow); err != nil {
+	if err := decodeJSONResponse(response.Body, &workflow); err != nil {
 		return brainapi.Workflow{}, fmt.Errorf("decode workflow response: %w", err)
 	}
 
@@ -756,7 +779,7 @@ func (client *Client) CreateWorkflowTriggerToken(ctx context.Context, projectNam
 	}
 
 	var token brainapi.CreateWorkflowTriggerTokenResponse
-	if err := json.NewDecoder(response.Body).Decode(&token); err != nil {
+	if err := decodeJSONResponse(response.Body, &token); err != nil {
 		return brainapi.CreateWorkflowTriggerTokenResponse{}, fmt.Errorf("decode workflow trigger token response: %w", err)
 	}
 
@@ -815,7 +838,7 @@ func (client *Client) CreateWorkflowRun(ctx context.Context, projectName string,
 	}
 
 	var run brainapi.WorkflowRun
-	if err := json.NewDecoder(response.Body).Decode(&run); err != nil {
+	if err := decodeJSONResponse(response.Body, &run); err != nil {
 		return brainapi.WorkflowRun{}, fmt.Errorf("decode workflow run response: %w", err)
 	}
 
@@ -922,7 +945,7 @@ func (client *Client) getJSON(ctx context.Context, requestPath string) ([]byte, 
 		return nil, err
 	}
 
-	responseBody, err := io.ReadAll(response.Body)
+	responseBody, err := readResponseBytes(response.Body, maxJSONResponseBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read JSON response: %w", err)
 	}
@@ -946,7 +969,7 @@ func (client *Client) getText(ctx context.Context, requestPath string) ([]byte, 
 		return nil, err
 	}
 
-	responseBody, err := io.ReadAll(response.Body)
+	responseBody, err := readResponseBytes(response.Body, maxTextResponseBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read text response: %w", err)
 	}
@@ -983,6 +1006,9 @@ func (client *Client) newRequest(ctx context.Context, method string, requestPath
 		return nil, fmt.Errorf("parse request path: %w", err)
 	}
 	requestURL := client.baseURL.ResolveReference(relativeURL)
+	if requestURL.User != nil || !sameOrigin(requestURL, client.baseURL) {
+		return nil, errors.New("request must use the configured Brain origin without URL credentials")
+	}
 
 	request, err := http.NewRequestWithContext(ctx, method, requestURL.String(), body)
 	if err != nil {
@@ -1008,7 +1034,7 @@ func decodeAPIError(response *http.Response) error {
 		return nil
 	}
 
-	responseBody, err := io.ReadAll(response.Body)
+	responseBody, err := readResponseBytes(response.Body, maxErrorResponseBytes)
 	if err != nil {
 		return fmt.Errorf("read API error response: %w", err)
 	}
@@ -1044,4 +1070,58 @@ func copyProxyHeaders(dst http.Header, src http.Header) {
 			dst.Add(key, value)
 		}
 	}
+}
+
+func readResponseBytes(body io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("response exceeds %d bytes", limit)
+	}
+	return data, nil
+}
+
+func decodeJSONResponse(body io.Reader, target any) error {
+	data, err := readResponseBytes(body, maxJSONResponseBytes)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, target)
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	port := func(u *url.URL) string {
+		if u.Port() != "" {
+			return u.Port()
+		}
+		if strings.EqualFold(u.Scheme, "https") {
+			return "443"
+		}
+		return "80"
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+}
+
+func restrictRedirects(original *http.Client) *http.Client {
+	if original == nil {
+		original = &http.Client{}
+	}
+	// Copy the client so caller-owned timeout/redirect settings are not mutated.
+	configured := *original
+	policy := original.CheckRedirect
+	configured.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		if request.URL.User != nil || (len(via) > 0 && !sameOrigin(request.URL, via[0].URL)) {
+			return errors.New("refusing redirect outside the configured Brain origin or to URL credentials")
+		}
+		if policy != nil {
+			return policy(request, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &configured
 }
