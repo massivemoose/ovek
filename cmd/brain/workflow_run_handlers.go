@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -25,8 +24,6 @@ type workflowRunEnqueuer interface {
 
 func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueuer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		projectName, workflowName, ok := validateWorkflowDefinitionPath(w, r)
 		if !ok {
 			return
@@ -38,18 +35,16 @@ func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueue
 		}
 
 		request := createWorkflowRunRequest{TriggerType: auth.defaultTriggerType}
-		if r.Body != nil {
-			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWorkflowRunRequestBytes))
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&request); err != nil && !errors.Is(err, io.EOF) {
-				if strings.Contains(err.Error(), "http: request body too large") {
-					writeJSONError(w, http.StatusBadRequest, errorCodeWorkflowPayloadTooLarge, "workflow payload too large")
-					return
-				}
-				writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
+		if err := decodeJSONRequest(w, r, &request, maxWorkflowRunRequestBytes, true); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				writeJSONError(w, http.StatusBadRequest, errorCodeWorkflowPayloadTooLarge, "workflow payload too large")
 				return
 			}
+			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
+			return
 		}
+
 		if request.TriggerType == "" {
 			request.TriggerType = auth.defaultTriggerType
 		}

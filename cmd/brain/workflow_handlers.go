@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -73,17 +72,13 @@ func handleGetWorkflowDefinition(db *sql.DB) http.HandlerFunc {
 
 func handleUpsertWorkflowDefinition(db *sql.DB, imageResolver workflowImageResolver, schedules workflowScheduleController) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		projectName, workflowName, ok := validateWorkflowDefinitionPath(w, r)
 		if !ok {
 			return
 		}
 
 		var request upsertWorkflowRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}

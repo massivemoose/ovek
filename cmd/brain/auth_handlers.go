@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -61,12 +60,9 @@ func handleBootstrapAuth(cfg config, db *sql.DB) http.HandlerFunc {
 			writeJSONError(w, http.StatusForbidden, errorCodeAuthBootstrapDisabled, "auth bootstrap disabled")
 			return
 		}
-		defer r.Body.Close()
 
 		var request brainapi.BootstrapAuthRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
@@ -96,8 +92,6 @@ func handleBootstrapAuth(cfg config, db *sql.DB) http.HandlerFunc {
 
 func handleReauth(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		principal, ok := authPrincipalFromContext(r.Context())
 		if !ok {
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
@@ -105,9 +99,7 @@ func handleReauth(db *sql.DB) http.HandlerFunc {
 		}
 
 		var request brainapi.ReauthRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
@@ -149,8 +141,6 @@ func handleListAPIKeys(db *sql.DB) http.HandlerFunc {
 
 func handleCreateAPIKey(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		principal, ok := authPrincipalFromContext(r.Context())
 		if !ok {
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
@@ -158,9 +148,7 @@ func handleCreateAPIKey(db *sql.DB) http.HandlerFunc {
 		}
 
 		var request brainapi.CreateAPIKeyRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
@@ -199,8 +187,6 @@ func handleRevokeAPIKey(db *sql.DB) http.HandlerFunc {
 
 func handleChangePassword(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		principal, ok := authPrincipalFromContext(r.Context())
 		if !ok {
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
@@ -208,9 +194,7 @@ func handleChangePassword(db *sql.DB) http.HandlerFunc {
 		}
 
 		var request brainapi.ChangePasswordRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}

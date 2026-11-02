@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -23,13 +22,9 @@ func handleListRegistryCredentials(store registryCredentialStore) http.HandlerFu
 
 func handleUpsertRegistryCredential(store registryCredentialStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		host := strings.TrimSpace(r.PathValue("host"))
 		var request brainapi.UpsertRegistryCredentialRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}

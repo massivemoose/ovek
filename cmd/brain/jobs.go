@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -90,8 +89,6 @@ func handleListProjectJobs(db *sql.DB) http.HandlerFunc {
 
 func handleCreateDeployment(db *sql.DB, enqueuer deploymentEnqueuer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		projectName := strings.TrimSpace(r.PathValue("projectName"))
 		if !isValidProjectName(projectName) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidProjectName, "invalid project name")
@@ -99,9 +96,7 @@ func handleCreateDeployment(db *sql.DB, enqueuer deploymentEnqueuer) http.Handle
 		}
 
 		var request createDeploymentRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
@@ -112,8 +107,6 @@ func handleCreateDeployment(db *sql.DB, enqueuer deploymentEnqueuer) http.Handle
 
 func handleCreateRun(db *sql.DB, enqueuer deploymentEnqueuer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		projectName := strings.TrimSpace(r.PathValue("projectName"))
 		if !isValidProjectName(projectName) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidProjectName, "invalid project name")
@@ -121,9 +114,7 @@ func handleCreateRun(db *sql.DB, enqueuer deploymentEnqueuer) http.HandlerFunc {
 		}
 
 		var request createRunRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}

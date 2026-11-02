@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -31,15 +30,12 @@ func handleListWorkflowTriggerTokens(db *sql.DB) http.HandlerFunc {
 
 func handleCreateWorkflowTriggerToken(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
 		projectName, workflowName, ok := validateWorkflowDefinitionPath(w, r)
 		if !ok {
 			return
 		}
 		var request brainapi.CreateWorkflowTriggerTokenRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}

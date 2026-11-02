@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -109,8 +108,6 @@ func handleGetProjectPocketBase(service managedProjectPocketBaseService) http.Ha
 
 func handleInitProjectPocketBase(service managedProjectPocketBaseService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		projectName := strings.TrimSpace(r.PathValue("projectName"))
 		if !isValidProjectName(projectName) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidProjectName, "invalid project name")
@@ -118,9 +115,7 @@ func handleInitProjectPocketBase(service managedProjectPocketBaseService) http.H
 		}
 
 		var request brainapi.InitProjectPocketBaseRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, true); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
@@ -285,6 +280,8 @@ func (service managedProjectPocketBaseService) Proxy(w http.ResponseWriter, r *h
 		return err
 	}
 	copyPocketBaseProxyRequestHeaders(proxyRequest.Header, r.Header)
+	// Only an authenticated, validated proxy request can outlive JSON body bounds.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 
 	response, err := service.httpClient.Do(proxyRequest)
 	if err != nil {

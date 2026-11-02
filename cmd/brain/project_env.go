@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -34,8 +33,6 @@ func handleListProjectEnvironment(store projectConfigStore) http.HandlerFunc {
 
 func handleSetProjectEnvironment(store projectConfigStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
-
 		projectName := strings.TrimSpace(r.PathValue("projectName"))
 		if !isValidProjectName(projectName) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidProjectName, "invalid project name")
@@ -44,9 +41,7 @@ func handleSetProjectEnvironment(store projectConfigStore) http.HandlerFunc {
 
 		name := strings.TrimSpace(r.PathValue("name"))
 		var request brainapi.SetProjectEnvironmentRequest
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&request); err != nil {
+		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}

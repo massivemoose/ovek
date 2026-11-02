@@ -39,6 +39,25 @@ The launch auth model is single-owner. Production installs bootstrap one admin u
 
 Critical mutations require reauth with the owner password. That includes capsule runs, managed database initialization, registry credential mutations, API key lifecycle mutations, and password changes. HTTP auth failures stay generic to clients, while server logs and audit events retain operational reasons such as missing, malformed, revoked, or reauth-rejected credentials.
 
+## HTTP Bounds
+
+Brain allows five seconds for request headers, limits headers to 32 KiB, and
+expires idle keep-alive connections after 60 seconds. It has no global write
+timeout, so log streams can remain open under their request contexts.
+
+JSON requests are limited to 1 MiB and 15 seconds of body reading. They must
+contain exactly one JSON value, followed only by whitespace. Workflow payloads
+retain their stricter 64 KiB limit and wrapper allowance. Existing optional empty
+bodies remain supported for workflow triggers and database initialization.
+Invalid or incompletely read JSON connections are closed. Body deadlines are
+cleared after decoding, before long image/lifecycle work and connection reuse.
+
+The same body-read deadline covers authentication rejection, including the
+bootstrap and workflow-trigger routes. PocketBase proxy uploads are exempt from
+the JSON size limit; only authenticated, validated proxy requests clear the body
+deadline for context-controlled streaming. See [Auth](auth.md) for CLI request,
+operation, redirect, and response-size bounds.
+
 ## Managed Data
 
 PocketBase is managed per project for the MVP. `ovek db init <project> --app-secrets` creates or verifies the sidecar, initializes app-facing credentials, and stores those credentials as normal project env/secrets for the next capsule run.

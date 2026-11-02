@@ -97,22 +97,19 @@ func main() {
 		log.Fatalf("failed to start workflow scheduler: %v", err)
 	}
 
-	server := &http.Server{
-		Addr: listenAddr,
-		Handler: newHandlerWithRegistryStore(
-			cfg,
-			db,
-			jobManager,
-			cleaner,
-			projectRuntimeService,
-			projectPocketBaseService,
-			runtime,
-			workflowManager,
-			workflowScheduler,
-			registryCredentialStore,
-			projectConfigStore,
-		),
-	}
+	server := newBrainHTTPServer(newHandlerWithRegistryStore(
+		cfg,
+		db,
+		jobManager,
+		cleaner,
+		projectRuntimeService,
+		projectPocketBaseService,
+		runtime,
+		workflowManager,
+		workflowScheduler,
+		registryCredentialStore,
+		projectConfigStore,
+	))
 
 	log.Printf("brain listening on %s", listenAddr)
 
@@ -190,5 +187,5 @@ func newHandlerWithRegistryStore(cfg config, db *sql.DB, enqueuer deploymentEnqu
 	mux.HandleFunc("POST /v1/projects/{projectName}/workflows/{workflowName}/runs", handleCreateWorkflowRun(cfg, db, workflowRuns))
 	mux.Handle("/v1/", authMiddleware(cfg, db, apiMux))
 
-	return mux
+	return withRequestBodyBounds(apiMux, mux, requestBodyReadTimeout)
 }
