@@ -17,7 +17,6 @@ const (
 	deploymentStatusSucceeded  = "succeeded"
 	deploymentStatusSuperseded = "superseded"
 
-	defaultJobQueueSize        = 64
 	interruptedJobErrorMessage = "job interrupted by brain restart"
 )
 
@@ -40,7 +39,7 @@ type jobManager struct {
 	processor       deploymentProcessor
 	artifactCleaner registryArtifactCleaner
 	ingress         projectIngressManager
-	queue           chan string
+	wake            chan struct{}
 }
 
 func newJobManager(db *sql.DB, processor deploymentProcessor, artifactCleaners ...registryArtifactCleaner) *jobManager {
@@ -53,7 +52,7 @@ func newJobManager(db *sql.DB, processor deploymentProcessor, artifactCleaners .
 		db:              db,
 		processor:       processor,
 		artifactCleaner: artifactCleaner,
-		queue:           make(chan string, defaultJobQueueSize),
+		wake:            make(chan struct{}, 1),
 	}
 }
 
@@ -62,46 +61,53 @@ func (manager *jobManager) Start(ctx context.Context) error {
 		return err
 	}
 
-	jobIDs, err := listQueuedJobIDs(manager.db)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-
 	go manager.run(ctx)
-
-	for _, jobID := range jobIDs {
-		manager.Enqueue(jobID)
-	}
-
+	manager.Enqueue("")
 	return nil
 }
 
-func (manager *jobManager) Enqueue(jobID string) {
-	manager.queue <- jobID
+func (manager *jobManager) Enqueue(_ string) {
+	select {
+	case manager.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (manager *jobManager) run(ctx context.Context) {
+	// Recover committed inserts even when their caller missed the wake-up.
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 	for {
+		if ctx.Err() != nil {
+			return
+		}
+		jobID, found, err := claimNextQueuedJob(ctx, manager.db)
+		if err != nil {
+			log.Printf("failed to claim queued deployment job: %v", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			continue
+		}
+		if found {
+			manager.processClaimedJob(ctx, jobID)
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case jobID := <-manager.queue:
-			manager.processJob(ctx, jobID)
+		case <-manager.wake:
+		case <-ticker.C:
 		}
 	}
 }
 
-func (manager *jobManager) processJob(ctx context.Context, jobID string) {
-	startedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	claimed, err := claimQueuedJob(manager.db, jobID, startedAt)
-	if err != nil {
-		log.Printf("failed to claim job %s: %v", jobID, err)
-		return
-	}
-	if !claimed {
-		return
-	}
-
+func (manager *jobManager) processClaimedJob(ctx context.Context, jobID string) {
 	job, err := getJob(manager.db, jobID)
 	if err != nil {
 		finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
@@ -138,10 +144,6 @@ func (manager *jobManager) processJob(ctx context.Context, jobID string) {
 	}
 
 	manager.cleanupSupersededDeploymentImage(ctx, job.ProjectName, result.SupersededDeploymentID)
-}
-
-func listQueuedJobIDs(db *sql.DB) ([]string, error) {
-	return listJobIDsByStatus(db, jobStatusQueued)
 }
 
 func listRunningJobIDs(db *sql.DB) ([]string, error) {
@@ -194,27 +196,20 @@ func recoverInterruptedJobs(db *sql.DB) error {
 	return nil
 }
 
-func claimQueuedJob(db *sql.DB, jobID string, startedAt string) (bool, error) {
-	result, err := db.Exec(
-		`UPDATE jobs
-		 SET status = ?, phase = ?, started_at = ?, error_message = NULL
-		 WHERE id = ? AND status = ?`,
-		jobStatusRunning,
-		jobPhaseStarting,
-		startedAt,
-		jobID,
-		jobStatusQueued,
-	)
-	if err != nil {
-		return false, fmt.Errorf("claim queued job: %w", err)
+func claimNextQueuedJob(ctx context.Context, db *sql.DB) (string, bool, error) {
+	var jobID string
+	err := db.QueryRowContext(ctx, `UPDATE jobs
+        SET status = ?, phase = ?, started_at = ?, error_message = NULL
+        WHERE id = (SELECT id FROM jobs WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT 1)
+          AND status = ?
+        RETURNING id`, jobStatusRunning, jobPhaseStarting, time.Now().UTC().Format(time.RFC3339Nano), jobStatusQueued, jobStatusQueued).Scan(&jobID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
 	}
-
-	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("read claimed job rows affected: %w", err)
+		return "", false, fmt.Errorf("claim next queued deployment job: %w", err)
 	}
-
-	return rowsAffected == 1, nil
+	return jobID, true, nil
 }
 
 func markJobFailed(db *sql.DB, jobID string, finishedAt string, errorMessage string, result deploymentResult) error {

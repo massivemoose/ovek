@@ -9,6 +9,22 @@ Capsule v1 is intentionally simple:
 - read project env/secrets from normal environment variables
 - become ready by accepting TCP connections on `PORT`
 
+## Deployment queue
+
+Brain admits at most 64 queued deployments across the installation, including
+legacy source builds. Running jobs do not consume queued slots. A project with
+an existing queued or running deployment still returns HTTP 409
+(`active_deployment_exists`). Other requests return HTTP 429
+(`deployment_queue_full`) when the queue is full; wait for queued jobs to start,
+then retry. Rejection leaves no new project or partial deployment behind.
+
+The single deployment worker claims durable SQLite jobs oldest first, using job
+ID to break timestamp ties. Admission and startup do not wait for earlier jobs
+to execute. A one-second sweep discovers missed wake-ups and retries transient
+claim failures. Existing deeper backlogs drain after upgrade; new admission
+resumes when fewer than 64 jobs remain queued. Workflow dispatch uses its own
+single worker and per-workflow admission limits.
+
 ## Bring Your Own App
 
 To test your own app on a VPS, build it into an OCI image before it reaches the Ovek host. You can build on your laptop or in CI with Docker, Podman, Docker Buildx, Buildah, or another OCI-compatible tool, then push the image to GHCR, Docker Hub, or another registry the VPS can pull from.

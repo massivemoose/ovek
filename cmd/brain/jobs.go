@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	jobStatusQueued    = "queued"
-	jobTypeDeployment  = "deployment"
-	jobSourceTypeRepo  = brainapi.JobSourceTypeRepo
-	jobSourceTypeImage = brainapi.JobSourceTypeImage
+	defaultDeploymentQueueCap = 64
+	jobStatusQueued           = "queued"
+	jobTypeDeployment         = "deployment"
+	jobSourceTypeRepo         = brainapi.JobSourceTypeRepo
+	jobSourceTypeImage        = brainapi.JobSourceTypeImage
 
 	jobPhaseQueued              = "queued"
 	jobPhaseStarting            = "starting"
@@ -38,6 +39,8 @@ var projectNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9]
 const maxCapsuleRefLength = 512
 
 var errCapsuleRefRequired = errors.New("capsuleRef is required")
+
+var errDeploymentQueueFull = errors.New("deployment queue full; wait for queued jobs to start, then retry")
 
 type deploymentEnqueuer interface {
 	Enqueue(jobID string)
@@ -160,6 +163,10 @@ func createDeploymentJob(w http.ResponseWriter, db *sql.DB, enqueuer deploymentE
 
 	job, err := createQueuedDeploymentJob(db, projectName, repoURL)
 	if err != nil {
+		if errors.Is(err, errDeploymentQueueFull) {
+			writeJSONError(w, http.StatusTooManyRequests, errorCodeDeploymentQueueFull, err.Error())
+			return
+		}
 		var activeErr activeDeploymentJobError
 		if errors.As(err, &activeErr) {
 			writeJSONError(w, http.StatusConflict, errorCodeActiveDeploymentExists, activeDeploymentJobMessage(activeErr.job))
@@ -185,6 +192,10 @@ func createRunJob(w http.ResponseWriter, db *sql.DB, enqueuer deploymentEnqueuer
 
 	job, err := createQueuedRunJob(db, projectName, capsuleRef)
 	if err != nil {
+		if errors.Is(err, errDeploymentQueueFull) {
+			writeJSONError(w, http.StatusTooManyRequests, errorCodeDeploymentQueueFull, err.Error())
+			return
+		}
 		var activeErr activeDeploymentJobError
 		if errors.As(err, &activeErr) {
 			writeJSONError(w, http.StatusConflict, errorCodeActiveDeploymentExists, activeDeploymentJobMessage(activeErr.job))
@@ -287,6 +298,16 @@ func createQueuedJobWithSource(db *sql.DB, projectName string, sourceType string
 			_ = tx.Rollback()
 			return job{}, activeDeploymentJobError{job: activeJob}
 		}
+	}
+
+	var queuedCount int
+	if err := tx.QueryRow(`SELECT COUNT(1) FROM jobs WHERE status = ?`, jobStatusQueued).Scan(&queuedCount); err != nil {
+		_ = tx.Rollback()
+		return job{}, fmt.Errorf("count queued deployments: %w", err)
+	}
+	if queuedCount >= defaultDeploymentQueueCap {
+		_ = tx.Rollback()
+		return job{}, errDeploymentQueueFull
 	}
 
 	configRevisionID, configRevisionFound, err := latestProjectConfigRevisionID(context.Background(), tx, projectName)

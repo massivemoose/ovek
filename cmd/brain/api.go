@@ -21,6 +21,7 @@ const (
 	errorCodeCapsuleRefRequired           = "capsule_ref_required"
 	errorCodeInvalidCapsuleRef            = "invalid_capsule_ref"
 	errorCodeActiveDeploymentExists       = "active_deployment_exists"
+	errorCodeDeploymentQueueFull          = "deployment_queue_full"
 	errorCodeCreateJobFailed              = "create_deployment_job_failed"
 	errorCodeListProjectsFailed           = "list_projects_failed"
 	errorCodeListDeploymentsFailed        = "list_deployments_failed"

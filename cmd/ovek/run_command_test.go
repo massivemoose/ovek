@@ -106,6 +106,25 @@ func TestRunCreatesJobAndPrintsSummary(t *testing.T) {
 	}
 }
 
+func TestRunReportsDeploymentQueueFullWithoutRetrying(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(brainapi.APIError{Code: "deployment_queue_full", Message: "deployment queue full; wait for queued jobs to start, then retry"})
+	}))
+	defer server.Close()
+	store := config.NewStore(t.TempDir())
+	if err := store.SaveProfile("default", config.Profile{Host: server.URL, APIKey: "test-key"}, true); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	exit := runWithStore(context.Background(), []string{"run", "demo-app", "registry.example.invalid/app:v1"}, &stdout, &stderr, store)
+	if exit == 0 || attempts != 1 || !strings.Contains(stderr.String(), "deployment_queue_full") || !strings.Contains(stderr.String(), "then retry") {
+		t.Fatalf("queue-full response was retried or hidden: exit=%d requests=%d stderr=%q", exit, attempts, stderr.String())
+	}
+}
+
 func TestRunRetriesAfterReauthRequired(t *testing.T) {
 	currentDeploymentID := "dep_run_secure"
 	runAttempts := 0

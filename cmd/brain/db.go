@@ -290,6 +290,11 @@ CREATE UNIQUE INDEX idx_workflow_runs_idempotency
 		name:    "index durable workflow dispatch",
 		upSQL:   `CREATE INDEX idx_workflow_runs_status_created ON workflow_runs(status, created_at, id);`,
 	},
+	{
+		version: 12,
+		name:    "index durable deployment dispatch",
+		upSQL:   `CREATE INDEX idx_jobs_status_created ON jobs(status, created_at, id);`,
+	},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {
