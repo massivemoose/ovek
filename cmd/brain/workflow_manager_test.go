@@ -113,7 +113,7 @@ func TestWorkflowManagerProcessesRunsSerially(t *testing.T) {
 	manager := newWorkflowManager(db, processor)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := manager.Start(ctx); err != nil {
+	if err := manager.Start(ctx, &fakeWorkflowRecoveryRuntime{}); err != nil {
 		t.Fatalf("expected manager start to succeed, got error: %v", err)
 	}
 
@@ -185,7 +185,7 @@ func TestRecoverInterruptedWorkflowRunsFailsPreparingAndRunningRuns(t *testing.T
 		t.Fatalf("expected running run creation to succeed, got error: %v", err)
 	}
 
-	if err := recoverInterruptedWorkflowRuns(db); err != nil {
+	if err := recoverInterruptedWorkflowRuns(context.Background(), db); err != nil {
 		t.Fatalf("expected recovery to succeed, got error: %v", err)
 	}
 

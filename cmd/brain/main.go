@@ -84,13 +84,13 @@ func main() {
 	workerContext, cancelWorker := context.WithCancel(context.Background())
 	defer cancelWorker()
 
-	if err := jobManager.Start(workerContext); err != nil {
-		log.Fatalf("failed to start job manager: %v", err)
-	}
 	workflowProcessor := newManagedWorkflowProcessor(db, runtime, cfg.DataDir, cfg.ProjectsHostDataDir, cfg.PocketBaseImage, projectConfigStore, cfg.WorkflowRunTimeout)
 	workflowManager := newWorkflowManager(db, workflowProcessor)
-	if err := workflowManager.Start(workerContext); err != nil {
+	if err := workflowManager.Start(workerContext, runtime); err != nil {
 		log.Fatalf("failed to start workflow manager: %v", err)
+	}
+	if err := jobManager.Start(workerContext); err != nil {
+		log.Fatalf("failed to start job manager: %v", err)
 	}
 	workflowScheduler := newWorkflowScheduler(db, workflowManager)
 	if err := workflowScheduler.Start(workerContext); err != nil {

@@ -74,6 +74,25 @@ OVEK_WORKFLOW_PAYLOAD_FILE=/var/run/ovek/workflow-payload.json
 
 Project env and secrets from the captured project config revision are injected after those built-ins. Workflow readiness is exit-code based: exit `0` succeeds, non-zero fails. See [Workflow triggers](workflow-triggers.md) for app-triggered runs, payloads, idempotency, and language examples.
 
+## Restart recovery
+
+Before starting either worker or the scheduler, Brain inspects all Ovek-labeled
+workflow containers, including stopped containers and orphans. It stops and
+removes verified containers before marking interrupted runs failed. Historical
+logs, exit codes already recorded, and terminal run results are preserved.
+Interrupted work is not retried automatically; reconcile any external effects
+before manually creating another run.
+
+Queued runs without containers remain queued. A queued run that already has a
+container is quarantined as interrupted, because it may already have executed.
+Workflow containers have no automatic restart policy.
+
+Cleanup has a 30-second startup budget. Ownership mismatches, runtime errors, or
+an exceeded budget prevent startup and dispatch. Inspect Brain's startup error
+and the affected containers before retrying. A retry continues cleanup; it does
+not replay interrupted work. Several slow-stopping leftovers may require another
+startup attempt. Containers without Ovek workflow ownership labels are left alone.
+
 ## Manual Validation
 
 1. `./bin/ovek db init workflow-demo --app-secrets`

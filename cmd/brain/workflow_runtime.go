@@ -164,14 +164,14 @@ func (runtime *dockerRuntime) StreamWorkflowContainerLogs(ctx context.Context, c
 
 func (runtime *dockerRuntime) StopWorkflowContainer(ctx context.Context, containerID string) error {
 	timeout := workflowStopTimeoutSeconds
-	if err := runtime.client.ContainerStop(ctx, containerID, dockercontainer.StopOptions{Timeout: &timeout}); err != nil {
+	if err := runtime.client.ContainerStop(ctx, containerID, dockercontainer.StopOptions{Timeout: &timeout}); err != nil && !cerrdefs.IsNotFound(err) && !cerrdefs.IsNotModified(err) {
 		return fmt.Errorf("stop workflow container %q: %w", containerID, err)
 	}
 	return nil
 }
 
 func (runtime *dockerRuntime) RemoveWorkflowContainer(ctx context.Context, containerID string) error {
-	if err := runtime.client.ContainerRemove(ctx, containerID, dockercontainer.RemoveOptions{Force: true}); err != nil {
+	if err := runtime.client.ContainerRemove(ctx, containerID, dockercontainer.RemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove workflow container %q: %w", containerID, err)
 	}
 	return nil
@@ -199,4 +199,29 @@ func (runtime *dockerRuntime) RemoveProjectWorkflowContainers(ctx context.Contex
 		}
 	}
 	return nil
+}
+
+func (runtime *dockerRuntime) ListWorkflowContainers(ctx context.Context) ([]workflowContainerRuntime, error) {
+	containers, err := runtime.client.ContainerList(ctx, dockercontainer.ListOptions{
+		All:     true,
+		Filters: filters.NewArgs(filters.Arg("label", managedLabelKey+"="+managedLabelValue), filters.Arg("label", roleLabelKey+"="+resourceRoleWorkflow)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list managed workflow containers: %w", err)
+	}
+	var result []workflowContainerRuntime
+	for _, candidate := range containers {
+		container, err := runtime.client.ContainerInspect(ctx, candidate.ID)
+		if cerrdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspect workflow container: %w", err)
+		}
+		if container.ContainerJSONBase == nil || container.Config == nil || container.State == nil || container.ID != candidate.ID {
+			return nil, errors.New("cannot inspect workflow container identity/state")
+		}
+		result = append(result, workflowContainerRuntime{ID: container.ID, Labels: container.Config.Labels, Running: container.State.Running})
+	}
+	return result, nil
 }

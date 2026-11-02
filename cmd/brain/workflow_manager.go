@@ -36,8 +36,12 @@ func newWorkflowManager(db *sql.DB, processor workflowProcessor) *workflowManage
 	}
 }
 
-func (manager *workflowManager) Start(ctx context.Context) error {
-	if err := recoverInterruptedWorkflowRuns(manager.db); err != nil {
+func (manager *workflowManager) Start(ctx context.Context, runtime workflowRecoveryRuntime) error {
+	if err := reconcileWorkflowContainers(ctx, manager.db, runtime); err != nil {
+		return err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -114,35 +118,6 @@ func listQueuedWorkflowRunIDs(db *sql.DB) ([]string, error) {
 	return listWorkflowRunIDsByStatus(db, workflowRunStatusQueued)
 }
 
-func listInterruptedWorkflowRunIDs(db *sql.DB) ([]string, error) {
-	rows, err := db.Query(
-		`SELECT id
-		 FROM workflow_runs
-		 WHERE status IN (?, ?)
-		 ORDER BY created_at ASC`,
-		workflowRunStatusPreparing,
-		workflowRunStatusRunning,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("list interrupted workflow runs: %w", err)
-	}
-	defer rows.Close()
-
-	var runIDs []string
-	for rows.Next() {
-		var runID string
-		if err := rows.Scan(&runID); err != nil {
-			return nil, fmt.Errorf("scan interrupted workflow run ID: %w", err)
-		}
-		runIDs = append(runIDs, runID)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate interrupted workflow runs: %w", err)
-	}
-
-	return runIDs, nil
-}
-
 func listWorkflowRunIDsByStatus(db *sql.DB, status string) ([]string, error) {
 	rows, err := db.Query(
 		`SELECT id
@@ -171,20 +146,11 @@ func listWorkflowRunIDsByStatus(db *sql.DB, status string) ([]string, error) {
 	return runIDs, nil
 }
 
-func recoverInterruptedWorkflowRuns(db *sql.DB) error {
-	runIDs, err := listInterruptedWorkflowRunIDs(db)
+func recoverInterruptedWorkflowRuns(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `UPDATE workflow_runs SET status = ?, finished_at = ?, error_message = ? WHERE status IN (?, ?)`, workflowRunStatusFailed, time.Now().UTC().Format(time.RFC3339Nano), interruptedWorkflowRunErrorMessage, workflowRunStatusPreparing, workflowRunStatusRunning)
 	if err != nil {
-		return err
+		return fmt.Errorf("fail interrupted workflow runs: %w", err)
 	}
-
-	for _, runID := range runIDs {
-		finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
-		if err := markWorkflowRunFailed(db, runID, finishedAt, interruptedWorkflowRunErrorMessage, workflowRunResult{}); err != nil {
-			return fmt.Errorf("recover interrupted workflow run %q: %w", runID, err)
-		}
-		log.Printf("recovered interrupted workflow run %q as failed after Brain restart", runID)
-	}
-
 	return nil
 }
 

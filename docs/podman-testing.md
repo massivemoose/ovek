@@ -93,6 +93,46 @@ Current limits:
 - capsule smoke checks PocketBase provisioning and status, but it does not yet assert application-level data persistence through PocketBase record writes
 - SELinux labeling and hardened-host bind-mount checks still need a true Linux follow-up outside the macOS VM lane
 
+## Workflow restart acceptance
+
+Use a disposable Brain installation and the `recovery-check` test project.
+Replace `<SLEEPING_WORKFLOW_IMAGE>` with a registry-accessible image that waits
+several minutes, performs no external actions, and requires no credentials.
+Replace `<BRAIN_CONTAINER>` with this test installation's Brain container name.
+Do not use a trading image. Run against the same rootful Podman runtime that
+Brain manages, with the CLI authenticated to this test installation.
+Run step 3 in one terminal; it streams logs until the workflow ends or Brain
+disconnects. Continue with step 4 onward in a second terminal.
+
+1. `ovek workflow set recovery-check sleeping --image <SLEEPING_WORKFLOW_IMAGE>`
+2. `podman run -d --name recovery-unrelated --network none --entrypoint sleep docker.io/library/alpine:3.22 1800`
+3. `ovek workflow run recovery-check sleeping`
+4. `podman ps --filter label=ovek.project=recovery-check --filter label=ovek.role=workflow`
+5. `podman kill --signal KILL <BRAIN_CONTAINER>`
+6. `podman ps --filter label=ovek.project=recovery-check --filter label=ovek.role=workflow`
+7. `podman start <BRAIN_CONTAINER>`
+8. `podman logs --tail 50 <BRAIN_CONTAINER>`
+9. `ovek workflow status recovery-check`
+10. `podman ps -a --filter label=ovek.project=recovery-check --filter label=ovek.role=workflow`
+11. `podman inspect recovery-unrelated --format '{{.State.Running}}'`
+12. `podman restart <BRAIN_CONTAINER>`
+13. `ovek workflow status recovery-check`
+14. `podman ps -a --filter label=ovek.project=recovery-check --filter label=ovek.role=workflow`
+15. `podman inspect recovery-unrelated --format '{{.State.Running}}'`
+16. `podman rm -f recovery-unrelated`
+
+Wait at step 4 until the workflow is running before killing Brain. It should
+remain running at step 6. After restart, status must show the run as failed with
+an interruption reason, step 10 must list no workflow containers, and step 11
+must print `true`. The interrupted run must not execute again. Historical runs
+and log links must remain readable. Steps 12–15 must give the same results to
+verify recovery is idempotent.
+
+If startup reports a cleanup timeout, inspect the remaining containers and rerun
+step 7; dispatch must remain blocked until cleanup succeeds. Ownership errors
+require investigating the labels and matching run before changing anything.
+Do not remove an unverified container just to make startup pass.
+
 ## Internal Regression Only
 
 The legacy server-side source-build stack is not a public MVP path. It remains available only for internal regression of older builder plumbing.

@@ -143,6 +143,42 @@ func TestWorkflowContainerNameStaysShortForMaxLengthNames(t *testing.T) {
 	}
 }
 
+func TestListWorkflowContainersInspectsOwnedCandidatesIncludingStopped(t *testing.T) {
+	labels := managedLabels(managedResourceMetadata{ProjectName: "demo-app", Role: resourceRoleWorkflow, WorkflowName: "daily", WorkflowRunID: "run-123"})
+	client := &fakeDockerClient{
+		containerListResponse: []dockercontainer.Summary{{ID: "container-123"}, {ID: "already-gone"}},
+		containerInspectResponses: map[string]dockercontainer.InspectResponse{
+			"container-123": {
+				ContainerJSONBase: &dockercontainer.ContainerJSONBase{ID: "container-123", State: &dockercontainer.State{Running: false}},
+				Config:            &dockercontainer.Config{Labels: labels},
+			},
+		},
+		containerInspectErrs: map[string]error{"already-gone": cerrdefs.ErrNotFound},
+	}
+	containers, err := newDockerRuntime(client).ListWorkflowContainers(context.Background())
+	if err != nil || len(containers) != 1 || containers[0].Running || !reflect.DeepEqual(containers[0].Labels, labels) {
+		t.Fatalf("wrong inspected candidates: %+v, %v", containers, err)
+	}
+	filter := client.containerListOptions.Filters
+	if !client.containerListOptions.All || !filter.ExactMatch("label", managedLabelKey+"="+managedLabelValue) || !filter.ExactMatch("label", roleLabelKey+"="+resourceRoleWorkflow) {
+		t.Fatalf("unsafe inventory filter: %+v", client.containerListOptions)
+	}
+
+}
+
+func TestWorkflowRecoveryLifecycleToleratesGoneAndStoppedContainers(t *testing.T) {
+	for _, stopErr := range []error{cerrdefs.ErrNotFound, cerrdefs.ErrNotModified} {
+		client := &fakeDockerClient{containerStopErr: stopErr, containerRemoveErr: cerrdefs.ErrNotFound}
+		runtime := newDockerRuntime(client)
+		if err := runtime.StopWorkflowContainer(context.Background(), "gone"); err != nil {
+			t.Fatal(err)
+		}
+		if err := runtime.RemoveWorkflowContainer(context.Background(), "gone"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestDockerRuntimeCreateWorkflowContainerEnsuresProjectNetwork(t *testing.T) {
 	client := &fakeDockerClient{
 		networkInspectErr: fmt.Errorf("missing: %w", cerrdefs.ErrNotFound),

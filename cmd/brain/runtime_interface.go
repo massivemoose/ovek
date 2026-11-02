@@ -29,6 +29,7 @@ type workflowImageResolver interface {
 }
 
 type Runtime interface {
+	workflowRecoveryRuntime
 	PullImage(ctx context.Context, imageRef string) error
 	workflowImageResolver
 	EnsureProjectNetwork(ctx context.Context, projectName string) (projectNetwork, error)
