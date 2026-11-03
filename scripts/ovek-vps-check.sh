@@ -4,8 +4,7 @@ set -euo pipefail
 
 env_file="${OVEK_ENV_FILE:-/etc/ovek/ovek.env}"
 data_dir="${OVEK_DATA_DIR:-/var/lib/ovek}"
-brain_url="${OVEK_CHECK_BRAIN_URL:-http://127.0.0.1/healthz}"
-brain_host="${OVEK_CHECK_BRAIN_HOST:-brain.localhost}"
+brain_url="${OVEK_CHECK_BRAIN_URL:-http://127.0.0.1:8081/healthz}"
 
 failures=0
 warnings=0
@@ -292,6 +291,16 @@ check_runtime_security() {
 		fail_with_suggestion "cannot inspect runtime security without non-interactive sudo" "sudo -v"
 		return
 	fi
+	if ! brain_ports="$(run_priv podman port brain 2>/dev/null)"; then
+		fail "cannot inspect Brain published ports"
+	elif [ "${brain_ports}" != "8081/tcp -> 127.0.0.1:8081" ]; then
+		fail "Brain must publish only 127.0.0.1:8081"
+	else
+		ok "Brain is published only on host loopback"
+	fi
+	if run_priv test -e "${data_dir}/traefik/dynamic/brain.yaml"; then
+		fail "legacy public Brain route still exists"
+	fi
 
 	if ! brain_env="$(run_priv podman inspect --format '{{range .Config.Env}}{{println .}}{{end}}' brain 2>/dev/null)"; then
 		fail_with_suggestion "cannot inspect Brain authentication mode" "sudo podman inspect brain"
@@ -331,15 +340,15 @@ check_brain() {
 		return
 	fi
 
-	if curl_output="$(curl -fsS -H "Host: ${brain_host}" "${brain_url}" 2>&1 >/dev/null)"; then
-		ok "Brain is reachable at ${brain_url} with Host: ${brain_host}"
+	if curl_output="$(curl --connect-timeout 5 --max-time 10 -fsS "${brain_url}" 2>&1 >/dev/null)"; then
+		ok "Brain is reachable at ${brain_url}"
 		return
 	fi
 
 	if [ -n "${curl_output}" ]; then
-		fail "Brain did not respond at ${brain_url} with Host: ${brain_host}: ${curl_output}"
+		fail "Brain did not respond at ${brain_url}: ${curl_output}"
 	else
-		fail "Brain did not respond at ${brain_url} with Host: ${brain_host}"
+		fail "Brain did not respond at ${brain_url}"
 	fi
 	suggest "sudo podman logs brain"
 }

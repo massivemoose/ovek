@@ -20,7 +20,6 @@ const defaultRegistryInsecure = true
 const defaultAuthMode = authModeDev
 const defaultRuntimeEngine = runtimeEnginePodman
 const defaultTraefikDynamicConfigDir = "/var/lib/ovek/traefik/dynamic"
-const defaultTraefikBrainServiceURL = "http://brain:8081"
 const defaultAppBrainURL = "http://brain:8081"
 const defaultPodmanRuntimeHost = "unix:///run/podman/podman.sock"
 
@@ -39,7 +38,6 @@ type config struct {
 	ProjectsHostDataDir      string
 	PocketBaseImage          string
 	TraefikDynamicConfigDir  string
-	TraefikBrainServiceURL   string
 	AppBrainURL              string
 	PublicBaseDomain         string
 	PublicAppsEnabled        bool
@@ -124,11 +122,6 @@ func loadConfig() (config, error) {
 		traefikDynamicConfigDir = defaultTraefikDynamicConfigDir
 	}
 
-	traefikBrainServiceURL := strings.TrimSpace(os.Getenv("TRAEFIK_BRAIN_SERVICE_URL"))
-	if traefikBrainServiceURL == "" {
-		traefikBrainServiceURL = defaultTraefikBrainServiceURL
-	}
-
 	appBrainURL := strings.TrimSpace(os.Getenv("OVEK_APP_BRAIN_URL"))
 	if appBrainURL == "" {
 		appBrainURL = defaultAppBrainURL
@@ -155,8 +148,8 @@ func loadConfig() (config, error) {
 	if (publicAppsEnabled || publicBrainEnabled) && publicBaseDomain == "" {
 		return config{}, errors.New("OVEK_PUBLIC_BASE_DOMAIN is required when public hosting is enabled")
 	}
-	if publicBrainEnabled && !publicAppsEnabled {
-		return config{}, errors.New("OVEK_PUBLIC_BRAIN_ENABLED requires OVEK_PUBLIC_APPS_ENABLED")
+	if publicBrainEnabled {
+		return config{}, errors.New("OVEK_PUBLIC_BRAIN_ENABLED is unsupported; use the private SSH tunnel")
 	}
 
 	workflowRunTimeout := defaultWorkflowRunTimeout
@@ -186,7 +179,6 @@ func loadConfig() (config, error) {
 		ProjectsHostDataDir:      projectsHostDataDir,
 		PocketBaseImage:          pocketBaseImage,
 		TraefikDynamicConfigDir:  traefikDynamicConfigDir,
-		TraefikBrainServiceURL:   traefikBrainServiceURL,
 		AppBrainURL:              appBrainURL,
 		PublicBaseDomain:         publicBaseDomain,
 		PublicAppsEnabled:        publicAppsEnabled,

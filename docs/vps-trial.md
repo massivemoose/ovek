@@ -74,7 +74,7 @@ Expected: `./bin/ovek` exists.
 
 From your laptop:
 
-1. `ssh -N -L 8088:127.0.0.1:80 <user>@<vps-host>`
+1. `ssh -N -L 8088:127.0.0.1:8081 -L 8089:127.0.0.1:80 <user>@<vps-host>`
 
 Keep this terminal open while you use Ovek from your laptop.
 
@@ -129,7 +129,7 @@ Expected: status is `running`, the current runtime references the signup capsule
 
 From your laptop browser:
 
-1. `open http://signup-demo.localhost:8088/`
+1. `open http://signup-demo.localhost:8089/`
 
 Expected: the signup form loads. Submit an email address and confirm the app redirects to `/success`.
 

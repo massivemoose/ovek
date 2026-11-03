@@ -45,7 +45,7 @@ Expected: `brain.localhost` and `signup-demo.localhost` resolve to `127.0.0.1`.
 
 For the local development stack:
 
-1. `./bin/ovek auth login --profile local-manual --host http://brain.localhost --api-key dev-brain-key`
+1. `./bin/ovek auth login --profile local-manual --host http://brain.localhost:8081 --api-key dev-brain-key`
 2. `./bin/ovek auth status`
 
 For a VPS trial over the documented SSH tunnel, use [vps-trial.md](vps-trial.md) and replace the host with `http://brain.localhost:8088`.
@@ -102,7 +102,7 @@ For local testing:
 
 For the VPS SSH tunnel:
 
-1. `open http://signup-demo.localhost:8088/`
+1. `open http://signup-demo.localhost:8089/`
 
 Expected: the signup form loads. Submit an email address and confirm the app redirects to `/success`.
 

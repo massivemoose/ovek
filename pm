@@ -4,7 +4,8 @@ set -euo pipefail
 
 machine="${PODMAN_MACHINE:-podman-machine-default}"
 vm_dir="${OVEK_VM_DIR:-/var/home/core/ovek}"
-brain_base_url="${OVEK_BASE_URL:-http://127.0.0.1}"
+brain_base_url="${OVEK_BASE_URL:-http://127.0.0.1:8081}"
+app_base_url="${OVEK_APP_BASE_URL:-http://127.0.0.1}"
 brain_host="${OVEK_BRAIN_HOST:-brain.localhost}"
 api_key="${OVEK_API_KEY:-dev-brain-key}"
 
@@ -54,7 +55,8 @@ Examples:
 Environment:
   PODMAN_MACHINE       default: podman-machine-default
   OVEK_VM_DIR         default: /var/home/core/ovek
-  OVEK_BASE_URL       default: http://127.0.0.1
+  OVEK_BASE_URL       default: http://127.0.0.1:8081
+  OVEK_APP_BASE_URL   default: http://127.0.0.1
   OVEK_BRAIN_HOST     default: brain.localhost
   OVEK_API_KEY        default: dev-brain-key
   PM_QUIET=1           do not print the underlying command
@@ -242,7 +244,7 @@ case "${command}" in
 			/*) ;;
 			*) path="/${path}" ;;
 		esac
-		run_host curl -sS -H "Host: ${project}.localhost" "$@" "${brain_base_url}${path}"
+		run_host curl -sS -H "Host: ${project}.localhost" "$@" "${app_base_url}${path}"
 		;;
 	curl)
 		if [ "$#" -lt 2 ]; then
@@ -251,15 +253,17 @@ case "${command}" in
 		host="$1"
 		path="$2"
 		shift 2
+		base_url="${app_base_url}"
+		if [ "${host}" = "${brain_host}" ]; then base_url="${brain_base_url}"; fi
 		case "${path}" in
 			http://*|https://*)
 				url="${path}"
 				;;
 			/*)
-				url="${brain_base_url}${path}"
+				url="${base_url}${path}"
 				;;
 			*)
-				url="${brain_base_url}/${path}"
+				url="${base_url}/${path}"
 				;;
 		esac
 		run_host curl -sS -H "Host: ${host}" "$@" "${url}"

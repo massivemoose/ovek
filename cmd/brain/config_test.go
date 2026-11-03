@@ -68,9 +68,6 @@ func TestLoadConfigReadsAPIKey(t *testing.T) {
 	if cfg.TraefikDynamicConfigDir != defaultTraefikDynamicConfigDir {
 		t.Fatalf("expected Traefik config dir %q, got %q", defaultTraefikDynamicConfigDir, cfg.TraefikDynamicConfigDir)
 	}
-	if cfg.TraefikBrainServiceURL != defaultTraefikBrainServiceURL {
-		t.Fatalf("expected Traefik brain service URL %q, got %q", defaultTraefikBrainServiceURL, cfg.TraefikBrainServiceURL)
-	}
 	if cfg.AppBrainURL != defaultAppBrainURL {
 		t.Fatalf("expected app Brain URL %q, got %q", defaultAppBrainURL, cfg.AppBrainURL)
 	}
@@ -108,7 +105,6 @@ func TestLoadConfigReadsRegistryAndProjectRuntimeOverrides(t *testing.T) {
 	t.Setenv("PROJECTS_HOST_DATA_DIR", "/srv/ovek/projects")
 	t.Setenv("POCKETBASE_IMAGE", "custom/pocketbase:1.0")
 	t.Setenv("TRAEFIK_DYNAMIC_CONFIG_DIR", "/srv/ovek/traefik")
-	t.Setenv("TRAEFIK_BRAIN_SERVICE_URL", "http://brain.internal:8081")
 	t.Setenv("OVEK_APP_BRAIN_URL", "http://brain.internal:9090")
 
 	cfg, err := loadConfig()
@@ -139,9 +135,6 @@ func TestLoadConfigReadsRegistryAndProjectRuntimeOverrides(t *testing.T) {
 	}
 	if cfg.TraefikDynamicConfigDir != "/srv/ovek/traefik" {
 		t.Fatalf("expected Traefik config dir %q, got %q", "/srv/ovek/traefik", cfg.TraefikDynamicConfigDir)
-	}
-	if cfg.TraefikBrainServiceURL != "http://brain.internal:8081" {
-		t.Fatalf("expected Traefik brain service URL %q, got %q", "http://brain.internal:8081", cfg.TraefikBrainServiceURL)
 	}
 	if cfg.AppBrainURL != "http://brain.internal:9090" {
 		t.Fatalf("expected app Brain URL %q, got %q", "http://brain.internal:9090", cfg.AppBrainURL)
@@ -216,15 +209,18 @@ func TestLoadConfigRejectsInvalidPublicAppsEnabled(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsPublicBrainWithoutPublicApps(t *testing.T) {
-	t.Setenv("BRAIN_API_KEY", "dev-key")
-	t.Setenv("OVEK_PUBLIC_BASE_DOMAIN", "apps.example.com")
-	t.Setenv("OVEK_PUBLIC_APPS_ENABLED", "false")
-	t.Setenv("OVEK_PUBLIC_BRAIN_ENABLED", "true")
-
-	_, err := loadConfig()
-	if err == nil || !strings.Contains(err.Error(), "OVEK_PUBLIC_BRAIN_ENABLED requires OVEK_PUBLIC_APPS_ENABLED") {
-		t.Fatalf("expected public brain dependency error, got %v", err)
+func TestLoadConfigRejectsPublicBrain(t *testing.T) {
+	for _, apps := range []string{"true", "false"} {
+		t.Run(apps, func(t *testing.T) {
+			t.Setenv("OVEK_AUTH_MODE", authModeDev)
+			t.Setenv("BRAIN_API_KEY", "test-key")
+			t.Setenv("OVEK_PUBLIC_BASE_DOMAIN", "apps.example.com")
+			t.Setenv("OVEK_PUBLIC_APPS_ENABLED", apps)
+			t.Setenv("OVEK_PUBLIC_BRAIN_ENABLED", "true")
+			if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "OVEK_PUBLIC_BRAIN_ENABLED is unsupported") {
+				t.Fatalf("public Brain accepted: %v", err)
+			}
+		})
 	}
 }
 

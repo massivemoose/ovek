@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	DefaultHost     = "http://brain.localhost"
+	DefaultHost     = "http://127.0.0.1:8081"
 	DefaultProfile  = "default"
 	dirPermissions  = 0o700
 	filePermissions = 0o600

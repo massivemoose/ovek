@@ -13,7 +13,7 @@ const traefikWebEntrypoint = "web"
 const brainIngressFileName = "brain.yaml"
 
 type projectIngressManager interface {
-	EnsureBrainRoute() error
+	RemoveBrainRoute() error
 	SyncProject(ctx context.Context, projectName string) error
 	SyncAll(ctx context.Context) error
 	RemoveProject(projectName string) error
@@ -24,32 +24,29 @@ type appTargetResolver interface {
 }
 
 type traefikFileIngress struct {
-	db              *sql.DB
-	runtime         appTargetResolver
-	configDir       string
-	brainServiceURL string
+	db        *sql.DB
+	runtime   appTargetResolver
+	configDir string
 }
 
-func newTraefikFileIngress(db *sql.DB, runtime appTargetResolver, configDir string, brainServiceURL string) traefikFileIngress {
+func newTraefikFileIngress(db *sql.DB, runtime appTargetResolver, configDir string) traefikFileIngress {
 	configDir = strings.TrimSpace(configDir)
 	if configDir == "" {
 		configDir = defaultTraefikDynamicConfigDir
 	}
-	brainServiceURL = strings.TrimSpace(brainServiceURL)
-	if brainServiceURL == "" {
-		brainServiceURL = defaultTraefikBrainServiceURL
-	}
 
 	return traefikFileIngress{
-		db:              db,
-		runtime:         runtime,
-		configDir:       configDir,
-		brainServiceURL: brainServiceURL,
+		db:        db,
+		runtime:   runtime,
+		configDir: configDir,
 	}
 }
 
-func (ingress traefikFileIngress) EnsureBrainRoute() error {
-	return ingress.writeConfig(brainIngressFileName, renderTraefikRouteConfig("brain", "brain.localhost", ingress.brainServiceURL))
+func (ingress traefikFileIngress) RemoveBrainRoute() error {
+	if err := os.Remove(filepath.Join(ingress.configDir, brainIngressFileName)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove legacy Brain route: %w", err)
+	}
+	return nil
 }
 
 func (ingress traefikFileIngress) SyncProject(ctx context.Context, projectName string) error {
@@ -77,7 +74,7 @@ func (ingress traefikFileIngress) SyncAll(ctx context.Context) error {
 	if err := os.MkdirAll(ingress.configDir, 0o755); err != nil {
 		return fmt.Errorf("create Traefik config dir %q: %w", ingress.configDir, err)
 	}
-	if err := ingress.EnsureBrainRoute(); err != nil {
+	if err := ingress.RemoveBrainRoute(); err != nil {
 		return err
 	}
 
@@ -87,8 +84,7 @@ func (ingress traefikFileIngress) SyncAll(ctx context.Context) error {
 	}
 
 	var firstErr error
-	activeFiles := make(map[string]struct{}, len(projectNames)+1)
-	activeFiles[brainIngressFileName] = struct{}{}
+	activeFiles := make(map[string]struct{}, len(projectNames))
 	for _, projectName := range projectNames {
 		if err := ingress.SyncProject(ctx, projectName); err != nil {
 			if firstErr == nil {

@@ -38,7 +38,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to create runtime: %v", err)
 	}
-	ingress := newTraefikFileIngress(db, runtime, cfg.TraefikDynamicConfigDir, cfg.TraefikBrainServiceURL)
+	ingress := newTraefikFileIngress(db, runtime, cfg.TraefikDynamicConfigDir)
+	if err := ingress.RemoveBrainRoute(); err != nil {
+		log.Fatalf("failed to remove legacy public Brain route: %v", err)
+	}
 	if err := newStartupDeploymentReconciler(db, runtime).Reconcile(context.Background()); err != nil {
 		log.Fatalf("failed to reconcile startup deployment state: %v", err)
 	}

@@ -41,6 +41,11 @@ Critical mutations require reauth with the owner password. That includes capsule
 
 ## HTTP Bounds
 
+Brain administration uses host loopback port 8081, reached remotely through SSH.
+Traefik's public app listeners have no Brain router. Startup and installer
+upgrades remove the old `brain.yaml` route; failure to remove it blocks Brain
+startup. All compose variants publish Brain only on `127.0.0.1:8081`.
+
 Brain allows five seconds for request headers, limits headers to 32 KiB, and
 expires idle keep-alive connections after 60 seconds. It has no global write
 timeout, so log streams can remain open under their request contexts.

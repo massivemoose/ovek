@@ -20,6 +20,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.brain.builder
+    ports:
+      - "127.0.0.1:8081:8081"
     security_opt:
       - "label=disable"
     environment:
@@ -36,7 +38,6 @@ services:
       - PROJECTS_HOST_DATA_DIR=${PWD}/brain_data/projects
       - POCKETBASE_IMAGE=${POCKETBASE_IMAGE:-ghcr.io/massivemoose/ovek-pocketbase:v0.38.1}
       - TRAEFIK_DYNAMIC_CONFIG_DIR=/var/lib/ovek/traefik/dynamic
-      - TRAEFIK_BRAIN_SERVICE_URL=http://brain:8081
     depends_on:
       - buildkitd
       - registry

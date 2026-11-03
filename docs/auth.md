@@ -88,6 +88,23 @@ they do not inherit the ordinary timeout or response-size limits.
 
 The current VPS trial reaches Brain through an SSH tunnel, for example `http://brain.localhost:8088`. Keep that tunnel private to your machine and treat local CLI profiles as secrets because they contain Brain API keys.
 
+Brain is published directly on server loopback port 8081. Traefik routes only
+apps; it never routes Brain, even for a caller-supplied `Host: brain.localhost`.
+`OVEK_PUBLIC_BRAIN_ENABLED=true` is rejected. `TRAEFIK_BRAIN_SERVICE_URL` is no
+longer used. Upgrades remove the legacy `brain.yaml` route.
+
+Forward a laptop port to the private listener:
+
+1. `ssh -N -L 8088:127.0.0.1:8081 <user>@<vps-host>`
+
+Local CLI defaults now use `http://127.0.0.1:8081`. Existing profiles keep their
+saved URL. Update an existing local profile with:
+
+1. `ovek auth login --profile <profile> --host http://127.0.0.1:8081 --api-key <api-key>`
+
+VPS profiles using laptop port 8088 can keep their URL after changing the SSH
+tunnel destination to 8081.
+
 The production VPS stack always runs Brain in production auth mode and does not pass the development `BRAIN_API_KEY`. It also disables Traefik's insecure API/dashboard and does not publish dashboard port 8080. Development auth and the local Traefik dashboard remain limited to the local and legacy builder compose stacks.
 
 Do not expose Brain directly on the public internet without TLS and a deliberate domain configuration. The next TLS/domain stack is scoped in [tls-domain-design.md](tls-domain-design.md).

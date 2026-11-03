@@ -312,6 +312,8 @@ EOF
 }
 
 start_service() {
+	# Remove legacy admin routing before Traefik can load it during an upgrade.
+	run_sudo rm -f "${data_dir}/traefik/dynamic/brain.yaml"
 	log "Reloading systemd"
 	if ! run_sudo systemctl daemon-reload; then
 		fail_with_hints \
@@ -352,8 +354,7 @@ main() {
 	log "Ovek runtime is installed"
 	printf 'Next commands:\n'
 	printf './scripts/ovek-vps-check.sh\n'
-	printf '(On your laptop) ssh -N -L 8088:127.0.0.1:80 <user>@<vps-host>\n'
-	printf "(On your laptop) printf '(On your laptop) ssh -N -L 8088:127.0.0.1:80 <user>@<vps-host>\n'"
+	printf '(On your laptop) ssh -N -L 8088:127.0.0.1:8081 <user>@<vps-host>\n'
 	printf '(On your laptop) bin/ovek auth bootstrap --profile vps-trial --host http://brain.localhost:8088\n'
 }
 

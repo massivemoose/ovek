@@ -148,3 +148,7 @@ On Linux:
 1. `make podman-linux-builder-up`
 2. `make podman-linux-builder-smoke`
 3. `make podman-linux-builder-down`
+
+Brain requests use loopback port 8081; app probes use port 80. Override them
+separately with `OVEK_BASE_URL` and `OVEK_APP_BASE_URL`. The capsule smoke CLI
+endpoint can also be overridden with `OVEK_BRAIN_URL`.

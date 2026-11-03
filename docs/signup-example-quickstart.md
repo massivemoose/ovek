@@ -53,10 +53,10 @@ For same-machine browser testing:
 
 From the machine running Ovek:
 
-1. `./bin/ovek auth login --profile local --host http://brain.localhost --api-key dev-brain-key`
+1. `./bin/ovek auth login --profile local --host http://brain.localhost:8081 --api-key dev-brain-key`
 2. `./bin/ovek auth status`
 
-Expected: the active profile points at `http://brain.localhost`.
+Expected: the active profile points at `http://brain.localhost:8081`.
 
 ## Initialize Database
 

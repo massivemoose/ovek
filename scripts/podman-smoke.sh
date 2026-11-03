@@ -2,7 +2,8 @@
 
 set -euo pipefail
 
-brain_base_url="${OVEK_BASE_URL:-http://127.0.0.1}"
+brain_base_url="${OVEK_BASE_URL:-http://127.0.0.1:8081}"
+app_base_url="${OVEK_APP_BASE_URL:-http://127.0.0.1}"
 brain_host="${OVEK_BRAIN_HOST:-brain.localhost}"
 api_key="${OVEK_API_KEY:-dev-brain-key}"
 project_name="${OVEK_PROJECT_NAME:-demo-app}"
@@ -154,7 +155,7 @@ wait_for_app_http_200() {
 	last_status_code=""
 
 	while [ "${attempt}" -le "${max_attempts}" ]; do
-		last_status_code="$(http_code -H "Host: ${project_host}" "${brain_base_url}/")"
+		last_status_code="$(http_code -H "Host: ${project_host}" "${app_base_url}/")"
 		if [ "${last_status_code}" = "200" ]; then
 			return 0
 		fi

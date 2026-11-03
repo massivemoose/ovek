@@ -11,21 +11,36 @@ import (
 	"testing"
 )
 
-func TestTraefikFileIngressEnsureBrainRouteWritesStaticConfig(t *testing.T) {
+func TestTraefikFileIngressRemoveBrainRouteDeletesLegacyConfig(t *testing.T) {
 	db := newTestDB(t)
 	configDir := t.TempDir()
-	ingress := newTraefikFileIngress(db, fakeAppTargetResolver{}, configDir, "http://brain:8081")
-
-	if err := ingress.EnsureBrainRoute(); err != nil {
-		t.Fatalf("expected brain ingress write to succeed, got error: %v", err)
+	path := filepath.Join(configDir, brainIngressFileName)
+	if err := os.WriteFile(path, []byte("legacy public route"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-
-	body, err := os.ReadFile(filepath.Join(configDir, brainIngressFileName))
-	if err != nil {
-		t.Fatalf("expected brain ingress file to exist, got error: %v", err)
+	ingress := newTraefikFileIngress(db, fakeAppTargetResolver{}, configDir)
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := ingress.RemoveBrainRoute(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("legacy Brain route remains: %v", err)
+		}
 	}
-	if got := string(body); !strings.Contains(got, "rule: Host(`brain.localhost`)") || !strings.Contains(got, "url: http://brain:8081") {
-		t.Fatalf("expected brain ingress config, got %q", got)
+}
+
+func TestTraefikFileIngressLegacyBrainRouteRemovalFailureIsReported(t *testing.T) {
+	configDir := t.TempDir()
+	path := filepath.Join(configDir, brainIngressFileName)
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "blocked"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ingress := newTraefikFileIngress(newTestDB(t), fakeAppTargetResolver{}, configDir)
+	if err := ingress.SyncAll(context.Background()); err == nil {
+		t.Fatal("failed legacy route removal was ignored")
 	}
 }
 
@@ -50,7 +65,7 @@ func TestTraefikFileIngressSyncProjectWritesCurrentDeploymentRoute(t *testing.T)
 				URL:     "http://172.20.0.5:8080",
 			},
 		},
-	}, configDir, "")
+	}, configDir)
 
 	if err := ingress.SyncProject(context.Background(), "demo-app"); err != nil {
 		t.Fatalf("expected project ingress sync to succeed, got error: %v", err)
@@ -74,7 +89,7 @@ func TestTraefikFileIngressSyncProjectRemovesRouteWhenProjectHasNoCurrentDeploym
 		t.Fatalf("expected stale config write to succeed, got error: %v", err)
 	}
 
-	ingress := newTraefikFileIngress(db, fakeAppTargetResolver{}, configDir, "")
+	ingress := newTraefikFileIngress(db, fakeAppTargetResolver{}, configDir)
 	if err := ingress.SyncProject(context.Background(), "demo-app"); err != nil {
 		t.Fatalf("expected project ingress removal to succeed, got error: %v", err)
 	}
@@ -96,6 +111,9 @@ func TestTraefikFileIngressSyncAllRemovesStaleProjectConfigs(t *testing.T) {
 		CreatedAt:               "2026-04-19T00:00:00Z",
 	})
 	configDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(configDir, brainIngressFileName), []byte("legacy public Brain route"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(configDir, projectIngressFileName("stale-app")), []byte("stale"), 0o644); err != nil {
 		t.Fatalf("expected stale config write to succeed, got error: %v", err)
 	}
@@ -107,7 +125,7 @@ func TestTraefikFileIngressSyncAllRemovesStaleProjectConfigs(t *testing.T) {
 				URL:     "http://172.20.0.7:8080",
 			},
 		},
-	}, configDir, "")
+	}, configDir)
 
 	if err := ingress.SyncAll(context.Background()); err != nil {
 		t.Fatalf("expected ingress sync-all to succeed, got error: %v", err)
@@ -122,7 +140,7 @@ func TestTraefikFileIngressSyncAllRemovesStaleProjectConfigs(t *testing.T) {
 		names = append(names, entry.Name())
 	}
 	sort.Strings(names)
-	if !reflect.DeepEqual(names, []string{brainIngressFileName, projectIngressFileName("alpha-app")}) {
+	if !reflect.DeepEqual(names, []string{projectIngressFileName("alpha-app")}) {
 		t.Fatalf("expected only active ingress files, got %#v", names)
 	}
 }
@@ -148,7 +166,7 @@ type recordingProjectIngressManager struct {
 	removeErr       error
 }
 
-func (manager *recordingProjectIngressManager) EnsureBrainRoute() error {
+func (manager *recordingProjectIngressManager) RemoveBrainRoute() error {
 	manager.brainEnsured = true
 	return nil
 }

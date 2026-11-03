@@ -24,6 +24,8 @@ services:
   brain:
     image: "${OVEK_BRAIN_IMAGE:?OVEK_BRAIN_IMAGE is required}"
     container_name: brain
+    ports:
+      - "127.0.0.1:8081:8081"
     security_opt:
       - "label=disable"
     environment:
@@ -34,7 +36,6 @@ services:
       - PROJECTS_HOST_DATA_DIR=${PWD}/brain_data/projects
       - POCKETBASE_IMAGE=${POCKETBASE_IMAGE:-ghcr.io/massivemoose/ovek-pocketbase:v0.38.1}
       - TRAEFIK_DYNAMIC_CONFIG_DIR=/var/lib/ovek/traefik/dynamic
-      - TRAEFIK_BRAIN_SERVICE_URL=http://brain:8081
       - OVEK_PUBLIC_BASE_DOMAIN=${OVEK_PUBLIC_BASE_DOMAIN:-}
       - OVEK_PUBLIC_APPS_ENABLED=${OVEK_PUBLIC_APPS_ENABLED:-false}
       - OVEK_PUBLIC_BRAIN_ENABLED=${OVEK_PUBLIC_BRAIN_ENABLED:-false}
