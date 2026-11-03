@@ -71,6 +71,6 @@ func writeJSON(w http.ResponseWriter, statusCode int, value any) {
 func writeJSONError(w http.ResponseWriter, statusCode int, code string, message string) {
 	writeJSON(w, statusCode, apiError{
 		Code:    code,
-		Message: message,
+		Message: boundedDiagnostic(message, maxDiagnosticBytes),
 	})
 }

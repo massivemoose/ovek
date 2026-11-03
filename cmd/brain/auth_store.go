@@ -105,7 +105,7 @@ func countAdminUsers(db *sql.DB) (int, error) {
 func bootstrapAdminUser(db *sql.DB, username string, password string) (string, error) {
 	username = strings.TrimSpace(username)
 	password = strings.TrimSpace(password)
-	if username == "" || password == "" {
+	if username == "" || len(username) > maxOwnerUsernameBytes || password == "" {
 		return "", errInvalidPassword
 	}
 
@@ -222,8 +222,8 @@ SELECT id, label, created_at, last_used_at, revoked_at
 
 func createLabeledAPIKey(ctx context.Context, db *sql.DB, principal authPrincipal, label string) (brainapi.CreateAPIKeyResponse, error) {
 	label = strings.TrimSpace(label)
-	if label == "" {
-		return brainapi.CreateAPIKeyResponse{}, errors.New("api key label is required")
+	if label == "" || len(label) > maxLabelBytes {
+		return brainapi.CreateAPIKeyResponse{}, errors.New("api key label must contain 1 to 256 bytes")
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -623,6 +623,9 @@ func insertAuditLogQueryer(ctx context.Context, queryer auditLogQueryer, record 
 	if record.DetailsJSON == "" {
 		record.DetailsJSON = "{}"
 	}
+	if len(record.DetailsJSON) > maxDiagnosticBytes {
+		record.DetailsJSON = `{"omitted":"size limit exceeded"}`
+	}
 	if record.CreatedAt == "" {
 		record.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
@@ -705,6 +708,9 @@ func newOpaqueCredential(prefix string) (string, string, string, error) {
 }
 
 func parseOpaqueCredential(prefix string, plaintext string) (string, string, error) {
+	if len(plaintext) > maxOpaqueCredentialBytes {
+		return "", "", errInvalidAPIKey
+	}
 	parts := strings.Split(strings.TrimSpace(plaintext), "_")
 	if len(parts) != 3 || parts[0] != prefix || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
 		return "", "", errInvalidAPIKey

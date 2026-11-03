@@ -187,5 +187,5 @@ func newHandlerWithRegistryStore(cfg config, db *sql.DB, enqueuer deploymentEnqu
 	mux.HandleFunc("POST /v1/projects/{projectName}/workflows/{workflowName}/runs", handleCreateWorkflowRun(cfg, db, workflowRuns))
 	mux.Handle("/v1/", authMiddleware(cfg, db, apiMux))
 
-	return withRequestBodyBounds(apiMux, mux, requestBodyReadTimeout)
+	return withRequestBodyBounds(apiMux, withCredentialHeaderBounds(mux), requestBodyReadTimeout)
 }

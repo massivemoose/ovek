@@ -218,7 +218,7 @@ func markJobFailed(db *sql.DB, jobID string, finishedAt string, errorMessage str
 		return fmt.Errorf("begin failed job transaction: %w", err)
 	}
 
-	errorMessage = normalizeJobFailureMessage(errorMessage)
+	errorMessage = boundedDiagnostic(normalizeJobFailureMessage(errorMessage), maxDiagnosticBytes)
 
 	projectName, err := getJobProjectName(tx, jobID)
 	if err != nil {

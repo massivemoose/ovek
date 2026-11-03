@@ -69,9 +69,13 @@ func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueue
 		run, created, err := createQueuedWorkflowRunWithOptions(r.Context(), db, projectName, workflowName, createWorkflowRunOptions{
 			TriggerType:    request.TriggerType,
 			Payload:        payload,
-			IdempotencyKey: strings.TrimSpace(r.Header.Get(headerIdempotencyKey)),
+			IdempotencyKey: r.Header.Get(headerIdempotencyKey),
 			TriggerTokenID: auth.triggerTokenID,
 		})
+		if errors.Is(err, errWorkflowIdempotencyKeyTooLong) {
+			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, err.Error())
+			return
+		}
 		if errors.Is(err, errWorkflowNotFound) {
 			writeJSONError(w, http.StatusNotFound, errorCodeWorkflowNotFound, "workflow not found")
 			return

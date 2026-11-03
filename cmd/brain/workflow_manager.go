@@ -177,7 +177,7 @@ func markWorkflowRunTerminal(db *sql.DB, runID string, status string, finishedAt
 		 WHERE id = ? AND status IN (?, ?)`,
 		status,
 		finishedAt,
-		errorMessage,
+		boundedDiagnostic(errorMessage, maxDiagnosticBytes),
 		nullableString(result.LogPath),
 		nullableInt(result.ExitCode),
 		runID,

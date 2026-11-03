@@ -70,6 +70,18 @@ and 30 seconds for response headers, capped at 32 KiB. Transfers have no total
 timeout. Both proxy layers forward redirects to the browser without following
 them; the native Podman pull client also refuses redirects.
 
+New API-key and workflow-token labels and owner usernames are capped at 256
+bytes. Workflow idempotency keys are capped at 256 bytes before trimming;
+oversized keys return 400 without creating a run. Each credential header is
+capped at 512 bytes across its values and rejected with a generic 401 before
+authentication. Opaque credential parsing also enforces 512 bytes.
+
+Public error messages, stored deployment/workflow failure messages, and new
+audit details are capped at 4 KiB. Oversized values are replaced entirely with
+an omission marker (valid JSON for audit details), preserving no partial input.
+Authentication diagnostic paths are capped at 512 bytes and quoted in logs.
+Existing stored records are unchanged.
+
 ## Managed Data
 
 PocketBase is managed per project for the MVP. `ovek db init <project> --app-secrets` creates or verifies the sidecar, initializes app-facing credentials, and stores those credentials as normal project env/secrets for the next capsule run.

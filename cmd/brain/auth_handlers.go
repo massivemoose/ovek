@@ -30,17 +30,17 @@ func dbAPIKeyMiddleware(db *sql.DB, next http.Handler) http.Handler {
 		principal, err := validateAPIKey(r.Context(), db, r.Header.Get(headerAPIKey))
 		if errors.Is(err, errInvalidAPIKey) {
 			reason := authFailureReason(err)
-			log.Printf("auth api key rejected: reason=%s path=%s", reason, r.URL.Path)
+			log.Printf("auth api key rejected: reason=%s path=%q", reason, boundedDiagnostic(r.URL.Path, maxDiagnosticPathBytes))
 			_ = insertAuditLog(r.Context(), db, auditLogRecord{
 				EventType:   "auth.api_key_rejected",
-				DetailsJSON: mustDetailsJSON(map[string]string{"reason": reason, "path": r.URL.Path}),
+				DetailsJSON: mustDetailsJSON(map[string]string{"reason": reason, "path": boundedDiagnostic(r.URL.Path, maxDiagnosticPathBytes)}),
 				CreatedAt:   time.Now().UTC().Format(time.RFC3339Nano),
 			})
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 			return
 		}
 		if err != nil {
-			log.Printf("auth api key validation failed: path=%s error=%v", r.URL.Path, err)
+			log.Printf("auth api key validation failed: path=%q error=%q", boundedDiagnostic(r.URL.Path, maxDiagnosticPathBytes), boundedDiagnostic(err.Error(), maxDiagnosticBytes))
 			writeJSONError(w, http.StatusInternalServerError, errorCodeUnauthorized, "unauthorized")
 			return
 		}
@@ -68,7 +68,7 @@ func handleBootstrapAuth(cfg config, db *sql.DB) http.HandlerFunc {
 		}
 		request.Username = strings.TrimSpace(request.Username)
 		request.Password = strings.TrimSpace(request.Password)
-		if request.Username == "" || request.Password == "" {
+		if request.Username == "" || len(request.Username) > maxOwnerUsernameBytes || request.Password == "" {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
@@ -236,7 +236,7 @@ func requireCriticalReauth(cfg config, db *sql.DB, eventType string, next http.H
 		}
 
 		if err := requireReauthToken(r.Context(), db, principal, r.Header.Get(headerReauthToken), reauthScopeCriticalMutation); errors.Is(err, errReauthRequired) {
-			log.Printf("auth reauth rejected: event=%s user_id=%s api_key_id=%s path=%s", eventType, principal.UserID, principal.APIKeyID, r.URL.Path)
+			log.Printf("auth reauth rejected: event=%s user_id=%s api_key_id=%s path=%q", eventType, principal.UserID, principal.APIKeyID, boundedDiagnostic(r.URL.Path, maxDiagnosticPathBytes))
 			_ = insertAuditLog(r.Context(), db, auditLogRecord{
 				UserID:      sql.NullString{String: principal.UserID, Valid: true},
 				APIKeyID:    sql.NullString{String: principal.APIKeyID, Valid: true},

@@ -23,8 +23,8 @@ func createWorkflowTriggerToken(ctx context.Context, db *sql.DB, projectName str
 	projectName = strings.TrimSpace(projectName)
 	workflowName = strings.TrimSpace(workflowName)
 	label = strings.TrimSpace(label)
-	if label == "" {
-		return brainapi.CreateWorkflowTriggerTokenResponse{}, errors.New("workflow trigger token label is required")
+	if label == "" || len(label) > maxLabelBytes {
+		return brainapi.CreateWorkflowTriggerTokenResponse{}, errors.New("workflow trigger token label must contain 1 to 256 bytes")
 	}
 
 	tx, err := db.BeginTx(ctx, nil)

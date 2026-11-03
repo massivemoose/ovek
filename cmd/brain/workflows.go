@@ -30,9 +30,10 @@ const (
 )
 
 var (
-	errWorkflowNotFound  = errors.New("workflow not found")
-	errWorkflowQueueFull = errors.New("workflow queue full")
-	errWorkflowActive    = errors.New("disable the schedule and wait for queued or running work to finish before removing this workflow")
+	errWorkflowNotFound              = errors.New("workflow not found")
+	errWorkflowQueueFull             = errors.New("workflow queue full")
+	errWorkflowIdempotencyKeyTooLong = errors.New("idempotency key exceeds 256 bytes")
+	errWorkflowActive                = errors.New("disable the schedule and wait for queued or running work to finish before removing this workflow")
 )
 
 type createWorkflowRunOptions struct {
@@ -276,6 +277,9 @@ func createQueuedWorkflowRun(ctx context.Context, db *sql.DB, projectName string
 }
 
 func createQueuedWorkflowRunWithOptions(ctx context.Context, db *sql.DB, projectName string, workflowName string, options createWorkflowRunOptions) (workflowRun, bool, error) {
+	if len(options.IdempotencyKey) > maxIdempotencyKeyBytes {
+		return workflowRun{}, false, errWorkflowIdempotencyKeyTooLong
+	}
 	triggerType := strings.TrimSpace(options.TriggerType)
 	if triggerType == "" {
 		triggerType = workflowRunTriggerAPI
