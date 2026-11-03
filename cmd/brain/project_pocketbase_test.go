@@ -188,7 +188,7 @@ func TestProjectPocketBaseInitRetriesStartupKilledUpsert(t *testing.T) {
 
 func TestProjectPocketBaseAPIRequiresReauthInProdMode(t *testing.T) {
 	db := newTestDB(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap to succeed, got error: %v", err)
 	}

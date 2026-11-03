@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 )
 
 const listenAddr = ":8081"
@@ -190,5 +191,9 @@ func newHandlerWithRegistryStore(cfg config, db *sql.DB, enqueuer deploymentEnqu
 	mux.HandleFunc("POST /v1/projects/{projectName}/workflows/{workflowName}/runs", handleCreateWorkflowRun(cfg, db, workflowRuns))
 	mux.Handle("/v1/", authMiddleware(cfg, db, apiMux))
 
-	return withRequestBodyBounds(apiMux, withCredentialHeaderBounds(mux), requestBodyReadTimeout)
+	return withRequestBodyBounds(apiMux, withAuthLimiter(&authLimiter{now: time.Now, auditFailure: func(source string) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = insertAuditLog(ctx, db, auditLogRecord{EventType: "auth.attempt_rejected", DetailsJSON: mustDetailsJSON(map[string]string{"source": source})})
+	}}, withCredentialHeaderBounds(mux)), requestBodyReadTimeout)
 }

@@ -66,7 +66,7 @@ func TestRegistryCredentialStoreRejectsInvalidHost(t *testing.T) {
 
 func TestRegistryCredentialAPIRequiresReauthForMutation(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
@@ -86,11 +86,11 @@ func TestRegistryCredentialAPIRequiresReauthForMutation(t *testing.T) {
 
 func TestRegistryCredentialAPIUpsertsAndListsRedactedCredentials(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
-	reauthToken, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "secret-pass")
+	reauthToken, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected reauth token to be issued, got error: %v", err)
 	}

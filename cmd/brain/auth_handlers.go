@@ -27,8 +27,14 @@ func authMiddleware(cfg config, db *sql.DB, next http.Handler) http.Handler {
 
 func dbAPIKeyMiddleware(db *sql.DB, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt, allowed := beginAuthAttempt(w, r)
+		if !allowed {
+			return
+		}
+		defer attempt.finish(false)
 		principal, err := validateAPIKey(r.Context(), db, r.Header.Get(headerAPIKey))
 		if errors.Is(err, errInvalidAPIKey) {
+			attempt.finish(true)
 			reason := authFailureReason(err)
 			log.Printf("auth api key rejected: reason=%s path=%q", reason, boundedDiagnostic(r.URL.Path, maxDiagnosticPathBytes))
 			_ = insertAuditLog(r.Context(), db, auditLogRecord{
@@ -45,6 +51,7 @@ func dbAPIKeyMiddleware(db *sql.DB, next http.Handler) http.Handler {
 			return
 		}
 
+		attempt.finish(false)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authContextKey{}, principal)))
 	})
 }
@@ -56,25 +63,38 @@ func authPrincipalFromContext(ctx context.Context) (authPrincipal, bool) {
 
 func handleBootstrapAuth(cfg config, db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		attempt, allowed := beginAuthAttempt(w, r)
+		if !allowed {
+			return
+		}
+		defer attempt.finish(false)
 		if cfg.AuthMode != authModeProd {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusForbidden, errorCodeAuthBootstrapDisabled, "auth bootstrap disabled")
 			return
 		}
 
 		var request brainapi.BootstrapAuthRequest
 		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
 		request.Username = strings.TrimSpace(request.Username)
-		request.Password = strings.TrimSpace(request.Password)
 		if request.Username == "" || len(request.Username) > maxOwnerUsernameBytes || request.Password == "" {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
 
 		apiKey, err := bootstrapAdminUser(db, request.Username, request.Password)
+		if errors.Is(err, errPasswordPolicy) {
+			attempt.finish(true)
+			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, errPasswordPolicy.Error())
+			return
+		}
 		if errors.Is(err, errAuthBootstrapDisabled) {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusForbidden, errorCodeAuthBootstrapDisabled, "auth bootstrap disabled")
 			return
 		}
@@ -92,20 +112,28 @@ func handleBootstrapAuth(cfg config, db *sql.DB) http.HandlerFunc {
 
 func handleReauth(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		attempt, allowed := beginAuthAttempt(w, r)
+		if !allowed {
+			return
+		}
+		defer attempt.finish(false)
 		principal, ok := authPrincipalFromContext(r.Context())
 		if !ok {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 			return
 		}
 
 		var request brainapi.ReauthRequest
 		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
 
 		reauthToken, expiresAt, err := issueReauthToken(r.Context(), db, principal, request.Password)
 		if errors.Is(err, errInvalidPassword) {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeAuthReauthFailed, "reauth failed")
 			return
 		}
@@ -187,20 +215,33 @@ func handleRevokeAPIKey(db *sql.DB) http.HandlerFunc {
 
 func handleChangePassword(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		attempt, allowed := beginAuthAttempt(w, r)
+		if !allowed {
+			return
+		}
+		defer attempt.finish(false)
 		principal, ok := authPrincipalFromContext(r.Context())
 		if !ok {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 			return
 		}
 
 		var request brainapi.ChangePasswordRequest
 		if err := decodeJSONRequest(w, r, &request, maxJSONRequestBytes, false); err != nil {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, "invalid request body")
 			return
 		}
 
 		err := changeAdminPassword(r.Context(), db, principal, request.CurrentPassword, request.NewPassword)
+		if errors.Is(err, errPasswordPolicy) {
+			attempt.finish(true)
+			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidRequestBody, errPasswordPolicy.Error())
+			return
+		}
 		if errors.Is(err, errInvalidPassword) {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeAuthPasswordFailed, "password change failed")
 			return
 		}
@@ -224,13 +265,20 @@ func writeAuthMutationError(w http.ResponseWriter, err error) {
 
 func requireCriticalReauth(cfg config, db *sql.DB, eventType string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		attempt, allowed := beginAuthAttempt(w, r)
+		if !allowed {
+			return
+		}
+		defer attempt.finish(false)
 		if cfg.AuthMode != authModeProd {
+			attempt.finish(false)
 			next.ServeHTTP(w, r)
 			return
 		}
 
 		principal, ok := authPrincipalFromContext(r.Context())
 		if !ok {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 			return
 		}
@@ -244,6 +292,7 @@ func requireCriticalReauth(cfg config, db *sql.DB, eventType string, next http.H
 				DetailsJSON: mustDetailsJSON(map[string]string{"event": eventType, "scope": reauthScopeCriticalMutation}),
 				CreatedAt:   time.Now().UTC().Format(time.RFC3339Nano),
 			})
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeReauthRequired, "reauth required")
 			return
 		} else if err != nil {
@@ -261,6 +310,7 @@ func requireCriticalReauth(cfg config, db *sql.DB, eventType string, next http.H
 			CreatedAt:   time.Now().UTC().Format(time.RFC3339Nano),
 		})
 
+		attempt.finish(false)
 		next.ServeHTTP(w, r)
 	}
 }

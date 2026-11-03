@@ -56,6 +56,33 @@ Change the owner password:
 
 Password changes require the current password and a new password. Outstanding reauth tokens are revoked after the password changes.
 
+New and changed passwords require at least 12 Unicode code points after the
+existing surrounding-whitespace trimming, and at most 1,024 encoded bytes before
+trimming. There are no uppercase, number or symbol requirements. Existing short
+passwords continue to authenticate; verification inputs are capped at 1,024 bytes
+before database/hash work. Invalid new passwords return 400 with the policy;
+incorrect current passwords remain generic authentication failures.
+
+## Authentication Failure Limits
+
+Brain allows five failures per connection source within a minute. The fifth
+failure starts a one-minute cooldown; subsequent authentication attempts return
+429 with `Retry-After`. A shared installation budget allows 100 failures per
+minute. Successful authentication does not consume a failure budget or erase
+earlier failures. Concurrent verification reserves available slots, so bursts
+can temporarily receive 429 even before the failure budget is exhausted.
+
+The same limiter covers bootstrap, API keys, password reauthentication/password
+changes, critical-mutation reauth tokens, workflow tokens and oversized credential
+headers. Limited requests skip credential verification and additional failure
+audit/log writes. Admitted failures are audited without passwords or tokens.
+
+Sources come from the actual connection address; `X-Forwarded-For` is ignored.
+SSH tunnels and proxies can therefore share a source. State is in memory, capped
+at 1,024 sources with expired entries reclaimed, and resets when Brain restarts.
+After the cooldown expires, the owner can authenticate again. `/healthz` remains
+available during auth cooldowns.
+
 ## Registry Credentials
 
 Private capsule images use Brain-managed registry credentials keyed by registry host:

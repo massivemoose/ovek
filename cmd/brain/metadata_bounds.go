@@ -27,6 +27,11 @@ func withCredentialHeaderBounds(next http.Handler) http.Handler {
 				size += len(value)
 			}
 			if size > maxOpaqueCredentialBytes {
+				attempt, allowed := beginAuthAttempt(w, r)
+				if !allowed {
+					return
+				}
+				attempt.finish(true)
 				writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 				return
 			}

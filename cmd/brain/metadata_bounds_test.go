@@ -36,7 +36,7 @@ func TestCredentialHeaderBoundsRejectBeforeAuthentication(t *testing.T) {
 func TestMetadataLabelsAndIdempotencyBounds(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t)
-	key, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	key, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestStoredFailureMessagesAreBounded(t *testing.T) {
 
 func TestOversizedBootstrapUsernameDoesNotCreateOwner(t *testing.T) {
 	db := newTestDB(t)
-	if _, err := bootstrapAdminUser(db, strings.Repeat("x", maxOwnerUsernameBytes+1), "secret-pass"); err == nil {
+	if _, err := bootstrapAdminUser(db, strings.Repeat("x", maxOwnerUsernameBytes+1), "synthetic-secret-pass"); err == nil {
 		t.Fatal("oversized username accepted")
 	}
 	if queryCount(t, db, `SELECT COUNT(*) FROM admin_users`) != 0 {

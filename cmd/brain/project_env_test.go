@@ -16,7 +16,7 @@ func TestProjectEnvironmentAPISetListAndDelete(t *testing.T) {
 	store := newTestProjectConfigStore(t, db)
 	handler := newHandler(config{AuthMode: authModeDev, BrainAPIKey: "test-key"}, db, nil, nil, nil, managedProjectPocketBaseService{}, store)
 
-	setRequest := httptest.NewRequest(http.MethodPut, "/v1/projects/demo-app/env/PB_SUPERUSER_PASSWORD", strings.NewReader(`{"value":"secret-pass","secret":true}`))
+	setRequest := httptest.NewRequest(http.MethodPut, "/v1/projects/demo-app/env/PB_SUPERUSER_PASSWORD", strings.NewReader(`{"value":"synthetic-secret-pass","secret":true}`))
 	setRequest.Header.Set(headerAPIKey, "test-key")
 	setRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(setRecorder, setRequest)
@@ -50,7 +50,7 @@ func TestProjectEnvironmentAPISetListAndDelete(t *testing.T) {
 	if len(entries) != 1 || entries[0].Name != "PB_SUPERUSER_PASSWORD" || !entries[0].Secret || entries[0].Value != nil {
 		t.Fatalf("expected masked secret entry, got %#v", entries)
 	}
-	if strings.Contains(listRecorder.Body.String(), "secret-pass") {
+	if strings.Contains(listRecorder.Body.String(), "synthetic-secret-pass") {
 		t.Fatal("expected list response not to leak secret")
 	}
 
@@ -79,7 +79,7 @@ func TestProjectEnvironmentAPIRejectsInvalidEnvName(t *testing.T) {
 func TestProjectEnvironmentAPIRequiresReauthInProdMode(t *testing.T) {
 	db := newTestDB(t)
 	store := newTestProjectConfigStore(t, db)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap to succeed, got error: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestProjectEnvironmentAPIRequiresReauthInProdMode(t *testing.T) {
 func TestProjectEnvironmentAPIAllowsMutationWithProdReauth(t *testing.T) {
 	db := newTestDB(t)
 	store := newTestProjectConfigStore(t, db)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap to succeed, got error: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestProjectEnvironmentAPIAllowsMutationWithProdReauth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected API key validation to succeed, got error: %v", err)
 	}
-	reauthToken, _, err := issueReauthToken(context.Background(), db, principal, "secret-pass")
+	reauthToken, _, err := issueReauthToken(context.Background(), db, principal, "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected reauth token issue to succeed, got error: %v", err)
 	}

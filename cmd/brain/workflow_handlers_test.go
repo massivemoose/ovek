@@ -284,7 +284,7 @@ func (err errString) Error() string {
 
 func TestWorkflowDefinitionAPIRequiresReauthInProdMode(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap to succeed, got error: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestWorkflowDefinitionAPIRequiresReauthInProdMode(t *testing.T) {
 
 func TestWorkflowDefinitionAPIAllowsMutationsWithProdReauthAndAudits(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap to succeed, got error: %v", err)
 	}
@@ -311,7 +311,7 @@ func TestWorkflowDefinitionAPIAllowsMutationsWithProdReauthAndAudits(t *testing.
 	if err != nil {
 		t.Fatalf("expected API key validation to succeed, got error: %v", err)
 	}
-	reauthToken, _, err := issueReauthToken(context.Background(), db, principal, "secret-pass")
+	reauthToken, _, err := issueReauthToken(context.Background(), db, principal, "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected reauth token issue to succeed, got error: %v", err)
 	}

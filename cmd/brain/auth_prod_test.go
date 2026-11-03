@@ -16,7 +16,7 @@ import (
 func TestBootstrapAuthCreatesFirstAdminAndAPIKey(t *testing.T) {
 	handler, db := newProdTestHandler(t)
 
-	request := httptest.NewRequest(http.MethodPost, "/v1/auth/bootstrap", strings.NewReader(`{"username":"admin","password":"secret-pass"}`))
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/bootstrap", strings.NewReader(`{"username":"admin","password":"synthetic-secret-pass"}`))
 	recorder := httptest.NewRecorder()
 
 	handler.ServeHTTP(recorder, request)
@@ -46,11 +46,11 @@ func TestBootstrapAuthCreatesFirstAdminAndAPIKey(t *testing.T) {
 
 func TestBootstrapAuthIsDisabledAfterFirstAdminExists(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	if _, err := bootstrapAdminUser(db, "admin", "secret-pass"); err != nil {
+	if _, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass"); err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
 
-	request := httptest.NewRequest(http.MethodPost, "/v1/auth/bootstrap", strings.NewReader(`{"username":"second","password":"secret-pass"}`))
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/bootstrap", strings.NewReader(`{"username":"second","password":"synthetic-secret-pass"}`))
 	recorder := httptest.NewRecorder()
 
 	handler.ServeHTTP(recorder, request)
@@ -60,7 +60,7 @@ func TestBootstrapAuthIsDisabledAfterFirstAdminExists(t *testing.T) {
 
 func TestProdPingRequiresDBBackedAPIKey(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestProdPingRequiresDBBackedAPIKey(t *testing.T) {
 
 func TestProdDeployRequiresReauth(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestProdDeployRequiresReauth(t *testing.T) {
 
 func TestProdRunRequiresReauth(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
@@ -118,12 +118,12 @@ func TestProdRunRequiresReauth(t *testing.T) {
 
 func TestProdReauthAllowsCriticalDeployAndWritesAuditLog(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
 
-	reauthRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/reauth", strings.NewReader(`{"password":"secret-pass"}`))
+	reauthRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/reauth", strings.NewReader(`{"password":"synthetic-secret-pass"}`))
 	reauthRequest.Header.Set(headerAPIKey, apiKey)
 	reauthRecorder := httptest.NewRecorder()
 
@@ -165,12 +165,12 @@ func TestProdReauthAllowsCriticalDeployAndWritesAuditLog(t *testing.T) {
 
 func TestProdReauthAllowsCriticalRunAndWritesAuditLog(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
 
-	reauthRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/reauth", strings.NewReader(`{"password":"secret-pass"}`))
+	reauthRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/reauth", strings.NewReader(`{"password":"synthetic-secret-pass"}`))
 	reauthRequest.Header.Set(headerAPIKey, apiKey)
 	reauthRecorder := httptest.NewRecorder()
 
@@ -209,7 +209,7 @@ func TestProdReauthAllowsCriticalRunAndWritesAuditLog(t *testing.T) {
 
 func TestReauthTokenIsBoundToSpecificAPIKey(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	firstAPIKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	firstAPIKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestReauthTokenIsBoundToSpecificAPIKey(t *testing.T) {
 		t.Fatalf("expected second api key creation to succeed, got error: %v", err)
 	}
 
-	reauthRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/reauth", strings.NewReader(`{"password":"secret-pass"}`))
+	reauthRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/reauth", strings.NewReader(`{"password":"synthetic-secret-pass"}`))
 	reauthRequest.Header.Set(headerAPIKey, firstAPIKey)
 	reauthRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(reauthRecorder, reauthRequest)
@@ -249,7 +249,7 @@ func TestReauthTokenIsBoundToSpecificAPIKey(t *testing.T) {
 
 func TestAPIKeyLifecycleRequiresReauthAndRedactsSecrets(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestAPIKeyLifecycleRequiresReauthAndRedactsSecrets(t *testing.T) {
 
 	assertAPIError(t, createRecorder, http.StatusUnauthorized, errorCodeReauthRequired, "reauth required")
 
-	reauthToken, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "secret-pass")
+	reauthToken, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected reauth token to be issued, got error: %v", err)
 	}
@@ -325,12 +325,12 @@ func TestAPIKeyLifecycleRequiresReauthAndRedactsSecrets(t *testing.T) {
 
 func TestPasswordChangeRequiresReauthAndCurrentPassword(t *testing.T) {
 	handler, db := newProdTestHandler(t)
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}
 
-	changeRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/password", strings.NewReader(`{"currentPassword":"secret-pass","newPassword":"new-secret-pass"}`))
+	changeRequest := httptest.NewRequest(http.MethodPost, "/v1/auth/password", strings.NewReader(`{"currentPassword":"synthetic-secret-pass","newPassword":"new-secret-pass"}`))
 	changeRequest.Header.Set(headerAPIKey, apiKey)
 	changeRecorder := httptest.NewRecorder()
 
@@ -338,7 +338,7 @@ func TestPasswordChangeRequiresReauthAndCurrentPassword(t *testing.T) {
 
 	assertAPIError(t, changeRecorder, http.StatusUnauthorized, errorCodeReauthRequired, "reauth required")
 
-	reauthToken, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "secret-pass")
+	reauthToken, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected reauth token to be issued, got error: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestPasswordChangeRequiresReauthAndCurrentPassword(t *testing.T) {
 
 	assertAPIError(t, wrongCurrentRecorder, http.StatusUnauthorized, errorCodeAuthPasswordFailed, "password change failed")
 
-	changeRequest = httptest.NewRequest(http.MethodPost, "/v1/auth/password", strings.NewReader(`{"currentPassword":"secret-pass","newPassword":"new-secret-pass"}`))
+	changeRequest = httptest.NewRequest(http.MethodPost, "/v1/auth/password", strings.NewReader(`{"currentPassword":"synthetic-secret-pass","newPassword":"new-secret-pass"}`))
 	changeRequest.Header.Set(headerAPIKey, apiKey)
 	changeRequest.Header.Set(headerReauthToken, reauthToken)
 	changeRecorder = httptest.NewRecorder()
@@ -362,7 +362,7 @@ func TestPasswordChangeRequiresReauthAndCurrentPassword(t *testing.T) {
 	if changeRecorder.Code != http.StatusNoContent {
 		t.Fatalf("expected password change status %d, got %d with body %q", http.StatusNoContent, changeRecorder.Code, changeRecorder.Body.String())
 	}
-	if _, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "secret-pass"); !errors.Is(err, errInvalidPassword) {
+	if _, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "synthetic-secret-pass"); !errors.Is(err, errInvalidPassword) {
 		t.Fatalf("expected old password to stop working, got %v", err)
 	}
 	if _, _, err := issueReauthToken(context.Background(), db, mustValidateAPIKey(t, db, apiKey), "new-secret-pass"); err != nil {
@@ -386,7 +386,7 @@ func TestProdAuthFailuresAreAuditedByReason(t *testing.T) {
 		t.Fatalf("expected missing api key audit log, got %d rows", count)
 	}
 
-	apiKey, err := bootstrapAdminUser(db, "admin", "secret-pass")
+	apiKey, err := bootstrapAdminUser(db, "admin", "synthetic-secret-pass")
 	if err != nil {
 		t.Fatalf("expected bootstrap helper to succeed, got error: %v", err)
 	}

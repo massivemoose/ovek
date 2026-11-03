@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/massivemoose/ovek/internal/brainapi"
 )
@@ -34,6 +35,18 @@ const (
 var errAuthBootstrapDisabled = errors.New("auth bootstrap disabled")
 var errInvalidAPIKey = errors.New("invalid api key")
 var errAPIKeyNotFound = errors.New("api key not found")
+
+const maxPasswordBytes = 1024
+
+var errPasswordPolicy = errors.New("new password must contain at least 12 Unicode characters and at most 1024 bytes")
+
+func validateNewPassword(password string) error {
+	if len(password) > maxPasswordBytes || !utf8.ValidString(password) || utf8.RuneCountInString(strings.TrimSpace(password)) < 12 {
+		return errPasswordPolicy
+	}
+	return nil
+}
+
 var errInvalidPassword = errors.New("invalid password")
 var errInvalidReauthToken = errors.New("invalid reauth token")
 var errReauthRequired = errors.New("reauth required")
@@ -103,10 +116,19 @@ func countAdminUsers(db *sql.DB) (int, error) {
 }
 
 func bootstrapAdminUser(db *sql.DB, username string, password string) (string, error) {
+	if err := validateNewPassword(password); err != nil {
+		return "", err
+	}
 	username = strings.TrimSpace(username)
 	password = strings.TrimSpace(password)
 	if username == "" || len(username) > maxOwnerUsernameBytes || password == "" {
 		return "", errInvalidPassword
+	}
+
+	if count, err := countAdminUsers(db); err != nil {
+		return "", err
+	} else if count > 0 {
+		return "", errAuthBootstrapDisabled
 	}
 
 	userID, err := newID()
@@ -308,6 +330,12 @@ UPDATE api_keys
 }
 
 func changeAdminPassword(ctx context.Context, db *sql.DB, principal authPrincipal, currentPassword string, newPassword string) error {
+	if len(currentPassword) > maxPasswordBytes {
+		return errInvalidPassword
+	}
+	if err := validateNewPassword(newPassword); err != nil {
+		return err
+	}
 	currentPassword = strings.TrimSpace(currentPassword)
 	newPassword = strings.TrimSpace(newPassword)
 	if currentPassword == "" || newPassword == "" {
@@ -446,6 +474,9 @@ func validateAPIKey(ctx context.Context, db *sql.DB, plaintext string) (authPrin
 }
 
 func issueReauthToken(ctx context.Context, db *sql.DB, principal authPrincipal, password string) (string, string, error) {
+	if len(password) > maxPasswordBytes {
+		return "", "", errInvalidPassword
+	}
 	user, err := getAdminUserByID(ctx, db, principal.UserID)
 	if err != nil {
 		return "", "", err
@@ -649,6 +680,9 @@ func insertAuditLogQueryer(ctx context.Context, queryer auditLogQueryer, record 
 }
 
 func hashPassword(password string) (string, error) {
+	if len(password) > maxPasswordBytes {
+		return "", errInvalidPassword
+	}
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate password salt: %w", err)
@@ -668,6 +702,9 @@ func hashPassword(password string) (string, error) {
 }
 
 func verifyPassword(encodedHash string, password string) bool {
+	if len(password) > maxPasswordBytes {
+		return false
+	}
 	parts := strings.Split(encodedHash, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
 		return false

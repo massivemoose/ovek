@@ -121,9 +121,15 @@ type workflowRunCreateAuth struct {
 }
 
 func authenticateWorkflowRunCreateRequest(w http.ResponseWriter, r *http.Request, cfg config, db *sql.DB, projectName string, workflowName string) (workflowRunCreateAuth, bool) {
+	attempt, allowed := beginAuthAttempt(w, r)
+	if !allowed {
+		return workflowRunCreateAuth{}, false
+	}
+	defer attempt.finish(false)
 	if token := strings.TrimSpace(r.Header.Get(headerWorkflowTriggerToken)); token != "" {
 		tokenID, err := validateWorkflowTriggerToken(r.Context(), db, projectName, workflowName, token)
 		if errors.Is(err, errInvalidWorkflowTriggerToken) {
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 			return workflowRunCreateAuth{}, false
 		}
@@ -142,12 +148,13 @@ func authenticateWorkflowRunCreateRequest(w http.ResponseWriter, r *http.Request
 		principal, err := validateAPIKey(r.Context(), db, r.Header.Get(headerAPIKey))
 		if errors.Is(err, errInvalidAPIKey) {
 			reason := authFailureReason(err)
-			log.Printf("auth api key rejected: reason=%s path=%s", reason, r.URL.Path)
+			log.Printf("auth api key rejected: reason=%s path=%q", reason, boundedDiagnostic(r.URL.Path, maxDiagnosticPathBytes))
 			_ = insertAuditLog(r.Context(), db, auditLogRecord{
 				EventType:   "auth.api_key_rejected",
-				DetailsJSON: mustDetailsJSON(map[string]string{"reason": reason, "path": r.URL.Path}),
+				DetailsJSON: mustDetailsJSON(map[string]string{"reason": reason, "path": boundedDiagnostic(r.URL.Path, maxDiagnosticPathBytes)}),
 				CreatedAt:   time.Now().UTC().Format(time.RFC3339Nano),
 			})
+			attempt.finish(true)
 			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 			return workflowRunCreateAuth{}, false
 		}
@@ -159,6 +166,7 @@ func authenticateWorkflowRunCreateRequest(w http.ResponseWriter, r *http.Request
 	}
 
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get(headerAPIKey)), []byte(cfg.BrainAPIKey)) != 1 {
+		attempt.finish(true)
 		writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 		return workflowRunCreateAuth{}, false
 	}
