@@ -130,14 +130,18 @@ func handleGetProjectRuntimeLogsStream(service projectRuntimeService) http.Handl
 			return
 		}
 
+		stream, releaseStream := newSSEWriter(r.Context(), w, sseWriteTimeout)
+		defer releaseStream()
+		flusher = stream
+
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
 		w.WriteHeader(http.StatusOK)
 
-		if err := streamSSELogReader(r.Context(), w, flusher, logs); err != nil {
-			_ = writeSSEEvent(w, "error", "failed to fetch runtime logs")
-			flusher.Flush()
+		if err := streamSSELogReader(r.Context(), stream, flusher, logs); err != nil {
+			_ = writeSSEEvent(stream, "error", "failed to fetch runtime logs")
+			_ = flushSSE(flusher)
 		}
 	}
 }

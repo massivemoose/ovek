@@ -72,23 +72,31 @@ func handleGetWorkflowRunLogsStreamWithPollInterval(db *sql.DB, dataDir string, 
 			return
 		}
 
+		stream, releaseStream := newSSEWriter(r.Context(), w, sseWriteTimeout)
+		defer releaseStream()
+		flusher = stream
+
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
 		w.WriteHeader(http.StatusOK)
 
-		if err := writeSSELogEvents(w, initialLogs); err != nil {
+		if err := writeSSELogEvents(stream, initialLogs); err != nil {
 			return
 		}
-		flusher.Flush()
+		if flushSSE(flusher) != nil {
+			return
+		}
 
 		if isTerminalWorkflowRunStatus(run.Status) {
 			return
 		}
 
-		if err := followWorkflowRunLogStream(r.Context(), w, flusher, db, dataDir, run, offset, pollInterval); err != nil {
-			_ = writeSSEEvent(w, "error", "failed to fetch workflow logs")
-			flusher.Flush()
+		if err := followWorkflowRunLogStream(r.Context(), stream, flusher, db, dataDir, run, offset, pollInterval); err != nil {
+			_ = writeSSEEvent(stream, "error", "failed to fetch workflow logs")
+			if flushSSE(flusher) != nil {
+				return
+			}
 		}
 	}
 }
@@ -155,7 +163,9 @@ func followWorkflowRunLogStream(ctx context.Context, w io.Writer, flusher http.F
 			return err
 		}
 		if len(logs) > 0 {
-			flusher.Flush()
+			if err := flushSSE(flusher); err != nil {
+				return err
+			}
 		}
 
 		if isTerminalWorkflowRunStatus(nextRun.Status) {

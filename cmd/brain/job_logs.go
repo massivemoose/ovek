@@ -67,23 +67,31 @@ func handleGetJobLogsStreamWithPollInterval(db *sql.DB, dataDir string, pollInte
 			return
 		}
 
+		stream, releaseStream := newSSEWriter(r.Context(), w, sseWriteTimeout)
+		defer releaseStream()
+		flusher = stream
+
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
 		w.WriteHeader(http.StatusOK)
 
-		if err := writeSSELogEvents(w, initialLogs); err != nil {
+		if err := writeSSELogEvents(stream, initialLogs); err != nil {
 			return
 		}
-		flusher.Flush()
+		if flushSSE(flusher) != nil {
+			return
+		}
 
 		if isTerminalJobStatus(job.Status) {
 			return
 		}
 
-		if err := followJobLogStream(r.Context(), w, flusher, db, dataDir, job, offset, pollInterval); err != nil {
-			_ = writeSSEEvent(w, "error", "failed to fetch job logs")
-			flusher.Flush()
+		if err := followJobLogStream(r.Context(), stream, flusher, db, dataDir, job, offset, pollInterval); err != nil {
+			_ = writeSSEEvent(stream, "error", "failed to fetch job logs")
+			if flushSSE(flusher) != nil {
+				return
+			}
 		}
 	}
 }
@@ -152,7 +160,9 @@ func followJobLogStream(ctx context.Context, w io.Writer, flusher http.Flusher, 
 			return err
 		}
 		if len(logs) > 0 {
-			flusher.Flush()
+			if err := flushSSE(flusher); err != nil {
+				return err
+			}
 		}
 
 		if isTerminalJobStatus(nextJob.Status) {
@@ -231,7 +241,9 @@ func streamSSELogReader(ctx context.Context, w io.Writer, flusher http.Flusher, 
 				if err := writeSSELogEvents(w, pending[:lastNewline+1]); err != nil {
 					return err
 				}
-				flusher.Flush()
+				if err := flushSSE(flusher); err != nil {
+					return err
+				}
 				pending = pending[lastNewline+1:]
 			}
 		}
@@ -244,7 +256,9 @@ func streamSSELogReader(ctx context.Context, w io.Writer, flusher http.Flusher, 
 				return err
 			}
 			if len(pending) > 0 {
-				flusher.Flush()
+				if err := flushSSE(flusher); err != nil {
+					return err
+				}
 			}
 			return nil
 		}

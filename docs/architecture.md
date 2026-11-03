@@ -50,6 +50,13 @@ Brain allows five seconds for request headers, limits headers to 32 KiB, and
 expires idle keep-alive connections after 60 seconds. It has no global write
 timeout, so log streams can remain open under their request contexts.
 
+Job, workflow and runtime SSE logs allow 15 seconds for each write or flush.
+Healthy streams can stay open and idle longer; the deadline refreshes when
+writing resumes. A failed write or flush ends the stream without retrying an
+error event on the failed connection. Request cancellation interrupts blocked
+writes and closes the runtime log reader. Successful streams clear the deadline
+before reusing the connection.
+
 JSON requests are limited to 1 MiB and 15 seconds of body reading. They must
 contain exactly one JSON value, followed only by whitespace. Workflow payloads
 retain their stricter 64 KiB limit and wrapper allowance. Existing optional empty
