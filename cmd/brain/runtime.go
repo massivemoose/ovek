@@ -141,7 +141,17 @@ func newDockerCompatClient(runtimeHost string) (*dockerclient.Client, error) {
 		options = append(options, dockerclient.WithHost(runtimeHost))
 	}
 
-	return dockerclient.NewClientWithOpts(options...)
+	client, err := dockerclient.NewClientWithOpts(options...)
+	if err != nil {
+		return nil, err
+	}
+	httpClient := client.HTTPClient()
+	httpClient.Transport = runtimeControlTransport{base: httpClient.Transport, timeout: upstreamControlTimeout}
+	if err := dockerclient.WithHTTPClient(httpClient)(client); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return client, nil
 }
 
 func newDockerRuntime(client dockerClient) *dockerRuntime {
@@ -280,9 +290,10 @@ func newPodmanImagePuller(runtimeHost string) (podmanImagePuller, error) {
 
 		return &podmanServiceImagePuller{
 			client: &http.Client{
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 				Transport: &http.Transport{
 					DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-						return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+						return (&net.Dialer{Timeout: upstreamControlTimeout}).DialContext(ctx, "unix", socketPath)
 					},
 				},
 			},
@@ -294,12 +305,12 @@ func newPodmanImagePuller(runtimeHost string) (podmanImagePuller, error) {
 		}
 
 		return &podmanServiceImagePuller{
-			client:  &http.Client{},
+			client:  &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 			baseURL: "http://" + parsedHost.Host,
 		}, nil
 	case "http", "https":
 		return &podmanServiceImagePuller{
-			client:  &http.Client{},
+			client:  &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 			baseURL: strings.TrimRight(runtimeHost, "/"),
 		}, nil
 	default:
@@ -308,6 +319,8 @@ func newPodmanImagePuller(runtimeHost string) (podmanImagePuller, error) {
 }
 
 func (puller *podmanServiceImagePuller) PullImage(ctx context.Context, imageRef string, registryInsecure bool, credential *registryCredentialSecret) error {
+	ctx, cancel := context.WithTimeout(ctx, imagePullTimeout)
+	defer cancel()
 	endpoint, err := url.Parse(puller.baseURL)
 	if err != nil {
 		return fmt.Errorf("parse podman service base URL %q: %w", puller.baseURL, err)
@@ -335,12 +348,16 @@ func (puller *podmanServiceImagePuller) PullImage(ctx context.Context, imageRef 
 	}
 	defer response.Body.Close()
 
-	responseBody, err := io.ReadAll(response.Body)
+	limit := int64(maxUpstreamResponseBytes)
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		limit = maxUpstreamErrorBytes
+	}
+	responseBody, err := readUpstreamBody(response.Body, limit)
 	if err != nil {
 		return fmt.Errorf("read podman image pull response: %w", err)
 	}
 
-	if response.StatusCode >= http.StatusBadRequest {
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		message := sanitizeRegistryCredentialMessage(strings.TrimSpace(string(responseBody)), credential)
 		if message == "" {
 			message = response.Status

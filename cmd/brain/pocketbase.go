@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -296,6 +297,8 @@ func (runtime *dockerRuntime) resolveProjectPocketBaseReadinessTarget(ctx contex
 }
 
 func (runtime *dockerRuntime) UpsertProjectPocketBaseSuperuser(ctx context.Context, projectName string, email string, password string) error {
+	ctx, cancel := context.WithTimeout(ctx, upstreamControlTimeout)
+	defer cancel()
 	containerName := pocketBaseContainerName(projectName)
 	if err := runtime.requireRunningManagedPocketBase(ctx, projectName); err != nil {
 		return err
@@ -322,10 +325,30 @@ func (runtime *dockerRuntime) UpsertProjectPocketBaseSuperuser(ctx context.Conte
 		return fmt.Errorf("run PocketBase superuser command: %w", sanitizePocketBaseCredentialError(err, password))
 	}
 	defer response.Close()
+	stopClose := context.AfterFunc(ctx, response.Close)
+	defer stopClose()
+	output, err := readUpstreamBody(response.Reader, maxUpstreamErrorBytes)
+	if ctx.Err() != nil {
+		return fmt.Errorf("PocketBase superuser command: %w", ctx.Err())
+	}
+	if err != nil {
+		return fmt.Errorf("read PocketBase superuser output: %w", sanitizePocketBaseCredentialError(err, password))
+	}
+	// Validate frame sizes before StdCopy can allocate for an advertised frame.
+	for remaining := output; len(remaining) > 0; {
+		if len(remaining) < 8 {
+			return errors.New("truncated PocketBase exec output frame")
+		}
+		size := uint64(binary.BigEndian.Uint32(remaining[4:8]))
+		if size > uint64(len(remaining)-8) {
+			return errors.New("invalid PocketBase exec output frame size")
+		}
+		remaining = remaining[8+int(size):]
+	}
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	if _, err := stdcopy.StdCopy(&stdout, &stderr, response.Reader); err != nil && err != io.EOF {
+	if _, err := stdcopy.StdCopy(&stdout, &stderr, bytes.NewReader(output)); err != nil && err != io.EOF {
 		return fmt.Errorf("read PocketBase superuser command output: %w", sanitizePocketBaseCredentialError(err, password))
 	}
 

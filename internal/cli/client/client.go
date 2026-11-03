@@ -624,7 +624,10 @@ func (client *Client) ProxyProjectPocketBase(ctx context.Context, projectName st
 		copyProxyHeaders(request.Header, source.Header)
 	}
 
-	return client.streamClient.Do(request)
+	// Let the browser follow PocketBase redirects through the local tunnel.
+	proxyClient := *client.streamClient
+	proxyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return proxyClient.Do(request)
 }
 
 func (client *Client) CreateDeployment(ctx context.Context, projectName string, requestBody brainapi.CreateDeploymentRequest) (brainapi.Job, error) {

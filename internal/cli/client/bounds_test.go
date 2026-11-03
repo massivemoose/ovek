@@ -115,9 +115,13 @@ func TestClientDoesNotSendCredentialsAcrossRedirectOrigins(t *testing.T) {
 		body.Close()
 		t.Fatal("stream redirect accepted")
 	}
-	if response, err := client.ProxyProjectPocketBase(context.Background(), "demo-app", nil); err == nil {
+	if response, err := client.ProxyProjectPocketBase(context.Background(), "demo-app", nil); err != nil {
+		t.Fatal(err)
+	} else {
 		response.Body.Close()
-		t.Fatal("proxy redirect accepted")
+		if response.StatusCode != http.StatusTemporaryRedirect || response.Header.Get("Location") != target.URL+"/capture" {
+			t.Fatal("proxy did not preserve redirect for browser")
+		}
 	}
 	if _, err := client.UpsertWorkflow(context.Background(), "demo-app", "daily", brainapi.UpsertWorkflowRequest{ImageRef: "registry.example.invalid/workflow:v1"}); err == nil {
 		t.Fatal("image operation redirect accepted")

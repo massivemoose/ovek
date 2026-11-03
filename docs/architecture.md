@@ -58,6 +58,18 @@ the JSON size limit; only authenticated, validated proxy requests clear the body
 deadline for context-controlled streaming. See [Auth](auth.md) for CLI request,
 operation, redirect, and response-size bounds.
 
+Internal runtime control requests have a 30-second budget and a 4 MiB response
+limit (64 KiB for errors). Container waits and log streams retain their caller's
+context; native Podman image pulls have a separate ten-minute budget and bounded
+responses. Registry cleanup has a 30-second budget and closes unused bodies
+without draining them. PocketBase credential commands have a 30-second budget
+and 64 KiB output limit, including validation of exec frame sizes.
+
+PocketBase proxy connections allow five seconds to connect, ten seconds for TLS,
+and 30 seconds for response headers, capped at 32 KiB. Transfers have no total
+timeout. Both proxy layers forward redirects to the browser without following
+them; the native Podman pull client also refuses redirects.
+
 ## Managed Data
 
 PocketBase is managed per project for the MVP. `ovek db init <project> --app-secrets` creates or verifies the sidecar, initializes app-facing credentials, and stores those credentials as normal project env/secrets for the next capsule run.

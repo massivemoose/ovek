@@ -72,7 +72,7 @@ func main() {
 	artifactCleaner := newRegistryArtifactCleaner(
 		cfg.RuntimeRegistryHost,
 		cfg.RegistryAPIBaseURL,
-		&http.Client{},
+		nil,
 	)
 	cleaner := newManagedProjectCleaner(db, runtime, cfg.DataDir, artifactCleaner)
 	cleaner.ingress = ingress

@@ -80,7 +80,7 @@ func newManagedProjectPocketBaseService(db *sql.DB, runtime projectPocketBaseRun
 		pocketBaseImage:     pocketBaseImage,
 		credentialStore:     credentialStore,
 		configStore:         configStore,
-		httpClient:          &http.Client{},
+		httpClient:          newPocketBaseProxyHTTPClient(),
 	}
 }
 

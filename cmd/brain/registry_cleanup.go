@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -43,7 +42,7 @@ type taggedImageRef struct {
 
 func newRegistryArtifactCleaner(runtimeRegistryHost string, registryAPIBaseURL string, client registryHTTPClient) registryArtifactCleanerClient {
 	if client == nil {
-		client = &http.Client{}
+		client = &http.Client{Timeout: upstreamControlTimeout}
 	}
 
 	return registryArtifactCleanerClient{
@@ -54,6 +53,8 @@ func newRegistryArtifactCleaner(runtimeRegistryHost string, registryAPIBaseURL s
 }
 
 func (cleaner registryArtifactCleanerClient) CleanupImage(ctx context.Context, imageRef string) error {
+	ctx, cancel := context.WithTimeout(ctx, upstreamControlTimeout)
+	defer cancel()
 	ref, err := parseTaggedImageRef(imageRef)
 	if err != nil {
 		return err
@@ -114,7 +115,6 @@ func (cleaner registryArtifactCleanerClient) resolveManifestDigest(ctx context.C
 		return "", fmt.Errorf("fetch registry manifest for %s:%s: %w", repository, tag, err)
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, response.Body)
 
 	switch response.StatusCode {
 	case http.StatusOK:
@@ -143,7 +143,6 @@ func (cleaner registryArtifactCleanerClient) deleteManifest(ctx context.Context,
 		return fmt.Errorf("delete registry manifest %s@%s: %w", repository, digest, err)
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, response.Body)
 
 	switch response.StatusCode {
 	case http.StatusAccepted:
