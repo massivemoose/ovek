@@ -73,6 +73,9 @@ func runBrain(ctx context.Context) (resultErr error) {
 	if err := newStartupDeploymentReconciler(db, runtime).Reconcile(ctx); err != nil {
 		return fmt.Errorf("failed to reconcile startup deployment state: %v", err)
 	}
+	if err := resumeRunningProjects(ctx, db, runtime, cfg.PocketBaseImage, cfg.ProjectsHostDataDir); err != nil {
+		log.Printf("warning: project startup restoration incomplete: %v", err)
+	}
 	if err := reconcileAllProjectStatuses(db); err != nil {
 		return fmt.Errorf("failed to reconcile startup project status state: %v", err)
 	}

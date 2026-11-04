@@ -106,10 +106,16 @@ workflow claims stop. Startup reconciliation must confirm cleanup before dispatc
 
 Workers, scheduler callbacks and HTTP handlers finish before SQLite/runtime clients
 close. If forced cleanup cannot finish within the budget, Brain exits with an
-error and leaves state for restart recovery. Containers allow 60 seconds to stop;
+error and leaves state for restart recovery. Compose gives Brain 60 seconds to stop;
 the VPS systemd unit allows 90 seconds and stops services without deleting the
 networks still used by app containers. Brain and Traefik use `unless-stopped`
-restart policies; workflow containers retain their no-restart policy.
+restart policies; workflow containers retain their no-restart policy. On startup,
+Brain restores the current app and PocketBase for projects whose persisted state
+permits running, including the previous working app during an interrupted
+deployment. Projects explicitly stopped through Ovek stay stopped. Startup
+restoration never creates workflow runs. A project restoration failure is logged
+without removing access to the administration API. This also supports older Podman boot
+services that restart only containers with the `always` policy.
 
 ## Managed Data
 
