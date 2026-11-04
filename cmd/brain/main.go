@@ -66,7 +66,7 @@ func runBrain(ctx context.Context) (resultErr error) {
 			}
 		}
 	}()
-	ingress := newTraefikFileIngress(db, runtime, cfg.TraefikDynamicConfigDir)
+	ingress := newTraefikFileIngress(db, runtime, cfg.TraefikDynamicConfigDir, cfg)
 	if err := ingress.RemoveBrainRoute(); err != nil {
 		return fmt.Errorf("failed to remove legacy public Brain route: %v", err)
 	}
@@ -282,5 +282,5 @@ func newHandlerWithRegistryStore(cfg config, db *sql.DB, enqueuer deploymentEnqu
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_ = insertAuditLog(ctx, db, auditLogRecord{EventType: "auth.attempt_rejected", DetailsJSON: mustDetailsJSON(map[string]string{"source": source})})
-	}}, withCredentialHeaderBounds(mux)), requestBodyReadTimeout)
+	}}, withPublicAppDomain(cfg, withCredentialHeaderBounds(mux))), requestBodyReadTimeout)
 }

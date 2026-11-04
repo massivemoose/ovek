@@ -150,7 +150,7 @@ install_runtime_files() {
 		log "Preserving existing data directory ${data_dir}"
 	fi
 
-	if ! run_sudo mkdir -p "${install_dir}" "${config_dir}" "${data_dir}/projects" "${data_dir}/traefik/dynamic" "${data_dir}/traefik/acme" "${data_dir}/job-logs"; then
+	if ! run_sudo mkdir -p "${install_dir}" "${install_dir}/scripts" "${config_dir}" "${data_dir}/projects" "${data_dir}/traefik/dynamic" "${data_dir}/traefik/acme" "${data_dir}/job-logs"; then
 		fail_with_hints \
 			"could not create runtime directories" \
 			"inspect permissions for ${install_dir}, ${config_dir}, and ${data_dir}"
@@ -168,11 +168,16 @@ install_runtime_files() {
 		fail "could not set permissions on ${data_dir}/traefik/acme"
 	fi
 
+ run_sudo touch "${data_dir}/traefik/acme/acme.json" "${data_dir}/traefik/acme/acme-staging.json"
+ run_sudo chmod 0600 "${data_dir}/traefik/acme/acme.json" "${data_dir}/traefik/acme/acme-staging.json"
+
 	if ! tar -C "${repo_root}" -cf - "${vps_compose_file}" | run_sudo tar -C "${install_dir}" -xf -; then
 		fail_with_hints \
 			"could not copy runtime files into ${install_dir}" \
 			"confirm the checkout contains ${vps_compose_file}"
 	fi
+
+ run_sudo install -m 0644 -o root -g root "${repo_root}/scripts/traefik-vps-entrypoint.sh" "${install_dir}/scripts/traefik-vps-entrypoint.sh"
 
 	if [ -L "${install_dir}/brain_data" ]; then
 		log "Keeping existing ${install_dir}/brain_data symlink"
@@ -225,6 +230,7 @@ OVEK_PUBLIC_BASE_DOMAIN=${OVEK_PUBLIC_BASE_DOMAIN:-}
 OVEK_PUBLIC_APPS_ENABLED=${OVEK_PUBLIC_APPS_ENABLED:-false}
 OVEK_PUBLIC_BRAIN_ENABLED=${OVEK_PUBLIC_BRAIN_ENABLED:-false}
 OVEK_ACME_EMAIL=${OVEK_ACME_EMAIL:-}
+OVEK_ACME_STAGING=${OVEK_ACME_STAGING:-false}
 EOF
 	if ! run_sudo install -m 0600 -o root -g root "${tmp_file}" "${env_file}"; then
 		rm -f "${tmp_file}"
@@ -292,6 +298,8 @@ EnvironmentFile=${env_file}
 Environment=OVEK_BRAIN_IMAGE=${brain_image}
 ExecStartPre=/usr/bin/mkdir -p ${data_dir}/projects ${data_dir}/traefik/dynamic ${data_dir}/traefik/acme ${data_dir}/job-logs
 ExecStartPre=/usr/bin/chmod 0700 ${data_dir}/traefik/acme
+ExecStartPre=/usr/bin/touch ${data_dir}/traefik/acme/acme.json ${data_dir}/traefik/acme/acme-staging.json
+ExecStartPre=/usr/bin/chmod 0600 ${data_dir}/traefik/acme/acme.json ${data_dir}/traefik/acme/acme-staging.json
 ExecStartPre=/bin/sh -lc '/usr/bin/podman pull "\$OVEK_BRAIN_IMAGE"'
 ExecStartPre=/usr/bin/podman pull ${traefik_image}
 ExecStartPre=/usr/bin/podman pull ${pocketbase_image}

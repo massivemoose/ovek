@@ -237,6 +237,10 @@ check_public_port_listener() {
 		return
 	fi
 
+ if ! printf '%s\n' "${listeners}" | awk '{print $4}' | grep -Ev '^(127\.|\[?::1\]?:)' >/dev/null; then
+  fail "public hosting is enabled but TCP port ${port} is loopback-only"
+  return
+ fi
 	ok "public TCP port ${port} is listening locally"
 }
 
@@ -259,6 +263,9 @@ check_public_hosting() {
 		return
 	fi
 
+ for acme_file in acme.json acme-staging.json; do
+  if [ "$(run_priv stat -c %a "${acme_dir}/${acme_file}" 2>/dev/null)" != "600" ]; then fail "ACME file ${acme_file} must exist with mode 0600";fi
+ done
 	ok "ACME storage directory ${acme_dir} is writable"
 }
 
@@ -313,7 +320,7 @@ check_runtime_security() {
 		fail_with_suggestion "Brain is not running with production authentication" "./scripts/ovek-vps-install.sh"
 	fi
 
-	if ! traefik_command="$(run_priv podman inspect --format '{{range .Config.Cmd}}{{println .}}{{end}}' traefik 2>/dev/null)"; then
+	if ! traefik_command="$(run_priv podman exec traefik cat /proc/1/cmdline 2>/dev/null | tr '\000' '\n')"; then
 		fail_with_suggestion "cannot inspect Traefik command arguments" "sudo podman inspect traefik"
 		return
 	fi
@@ -327,6 +334,12 @@ check_runtime_security() {
 		fail_with_suggestion "cannot inspect Traefik published ports" "sudo podman port traefik"
 		return
 	fi
+ if ! printf '%s\n' "${traefik_ports}" | grep -Fxq '8082/tcp -> 127.0.0.1:8082';then
+  fail "private app listener must publish only 127.0.0.1:8082"
+ fi
+ if printf '%s\n' "${traefik_ports}" | grep '^8082/tcp' | grep -Fv '8082/tcp -> 127.0.0.1:8082' >/dev/null;then
+  fail "private app listener has an additional non-loopback binding"
+ fi
 	if printf '%s\n' "${traefik_ports}" | grep -Eq '^8080/tcp([[:space:]]|$)'; then
 		fail_with_suggestion "Traefik dashboard port 8080 is published" "./scripts/ovek-vps-install.sh"
 	else

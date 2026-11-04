@@ -50,6 +50,7 @@ func TestRunCreatesJobAndPrintsSummary(t *testing.T) {
 			})
 		case "/v1/projects/demo-app":
 			_ = json.NewEncoder(w).Encode(brainapi.ProjectSummary{
+				AppURL:              "https://demo-app.staging.example.com",
 				Name:                "demo-app",
 				Status:              "running",
 				CurrentDeploymentID: &currentDeploymentID,
@@ -104,6 +105,10 @@ func TestRunCreatesJobAndPrintsSummary(t *testing.T) {
 			t.Fatalf("expected output to contain %q, got %q", fragment, output)
 		}
 	}
+	if !strings.Contains(stdout.String(), "https://demo-app.staging.example.com") {
+		t.Fatal("public URL missing from CLI output")
+	}
+
 }
 
 func TestRunReportsDeploymentQueueFullWithoutRetrying(t *testing.T) {

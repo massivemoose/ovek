@@ -87,7 +87,7 @@ Workflow containers get the same project env/secrets and managed PocketBase acce
 The first real-server path is Ubuntu + Podman + SSH tunnel:
 
 1. install Ovek on the VPS with `./scripts/ovek-vps-install.sh`
-2. forward laptop port `8088` to VPS loopback port `8081` (Brain), and `8089` to port `80` for local app routes
+2. forward laptop port `8088` to VPS loopback port `8081` (Brain), and `8089` to loopback port `8082` for local app routes
 3. bootstrap CLI auth with `ovek auth bootstrap`
 4. run the public signup capsule with `ovek run`
 

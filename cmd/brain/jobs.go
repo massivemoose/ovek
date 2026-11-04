@@ -83,6 +83,9 @@ func handleListProjectJobs(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
+		for i := range jobs {
+			jobs[i].AppURL = publicProjectURL(r, jobs[i].ProjectName)
+		}
 		writeJSON(w, http.StatusOK, jobs)
 	}
 }
@@ -90,7 +93,7 @@ func handleListProjectJobs(db *sql.DB) http.HandlerFunc {
 func handleCreateDeployment(db *sql.DB, enqueuer deploymentEnqueuer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		projectName := strings.TrimSpace(r.PathValue("projectName"))
-		if !isValidProjectName(projectName) {
+		if !validRoutedProject(r, projectName) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidProjectName, "invalid project name")
 			return
 		}
@@ -101,14 +104,14 @@ func handleCreateDeployment(db *sql.DB, enqueuer deploymentEnqueuer) http.Handle
 			return
 		}
 
-		createDeploymentJob(w, db, enqueuer, projectName, request.RepoURL)
+		createDeploymentJob(w, r, db, enqueuer, projectName, request.RepoURL)
 	}
 }
 
 func handleCreateRun(db *sql.DB, enqueuer deploymentEnqueuer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		projectName := strings.TrimSpace(r.PathValue("projectName"))
-		if !isValidProjectName(projectName) {
+		if !validRoutedProject(r, projectName) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidProjectName, "invalid project name")
 			return
 		}
@@ -119,7 +122,7 @@ func handleCreateRun(db *sql.DB, enqueuer deploymentEnqueuer) http.HandlerFunc {
 			return
 		}
 
-		createRunJob(w, db, enqueuer, projectName, request.CapsuleRef)
+		createRunJob(w, r, db, enqueuer, projectName, request.CapsuleRef)
 	}
 }
 
@@ -141,11 +144,12 @@ func handleGetJob(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
+		job.AppURL = publicProjectURL(r, job.ProjectName)
 		writeJSON(w, http.StatusOK, job)
 	}
 }
 
-func createDeploymentJob(w http.ResponseWriter, db *sql.DB, enqueuer deploymentEnqueuer, projectName string, repoURL string) {
+func createDeploymentJob(w http.ResponseWriter, r *http.Request, db *sql.DB, enqueuer deploymentEnqueuer, projectName string, repoURL string) {
 	repoURL = strings.TrimSpace(repoURL)
 	if repoURL == "" {
 		writeJSONError(w, http.StatusBadRequest, errorCodeRepoURLRequired, "repoUrl is required")
@@ -172,10 +176,11 @@ func createDeploymentJob(w http.ResponseWriter, db *sql.DB, enqueuer deploymentE
 	}
 
 	w.Header().Set("Location", jobPath(job.ID))
+	job.AppURL = publicProjectURL(r, job.ProjectName)
 	writeJSON(w, http.StatusAccepted, job)
 }
 
-func createRunJob(w http.ResponseWriter, db *sql.DB, enqueuer deploymentEnqueuer, projectName string, capsuleRef string) {
+func createRunJob(w http.ResponseWriter, r *http.Request, db *sql.DB, enqueuer deploymentEnqueuer, projectName string, capsuleRef string) {
 	capsuleRef, ok := validateCapsuleRef(w, capsuleRef)
 	if !ok {
 		return
@@ -201,6 +206,7 @@ func createRunJob(w http.ResponseWriter, db *sql.DB, enqueuer deploymentEnqueuer
 	}
 
 	w.Header().Set("Location", jobPath(job.ID))
+	job.AppURL = publicProjectURL(r, job.ProjectName)
 	writeJSON(w, http.StatusAccepted, job)
 }
 

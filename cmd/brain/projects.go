@@ -25,6 +25,9 @@ func handleListProjects(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
+		for i := range projects {
+			projects[i].AppURL = publicProjectURL(r, projects[i].Name)
+		}
 		writeJSON(w, http.StatusOK, projects)
 	}
 }
@@ -47,6 +50,7 @@ func handleGetProject(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
+		project.AppURL = publicProjectURL(r, project.Name)
 		writeJSON(w, http.StatusOK, project)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ type config struct {
 	PublicAppsEnabled        bool
 	PublicBrainEnabled       bool
 	ACMEEmail                string
+	ACMEStaging              bool
 	WorkflowRunTimeout       time.Duration
 }
 
@@ -127,7 +129,10 @@ func loadConfig() (config, error) {
 		appBrainURL = defaultAppBrainURL
 	}
 
-	publicBaseDomain := strings.TrimSpace(os.Getenv("OVEK_PUBLIC_BASE_DOMAIN"))
+	publicBaseDomain, err := canonicalPublicBaseDomain(os.Getenv("OVEK_PUBLIC_BASE_DOMAIN"))
+	if err != nil {
+		return config{}, err
+	}
 	publicAppsEnabled := false
 	if value := strings.TrimSpace(os.Getenv("OVEK_PUBLIC_APPS_ENABLED")); value != "" {
 		parsed, err := strconv.ParseBool(value)
@@ -152,6 +157,20 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("OVEK_PUBLIC_BRAIN_ENABLED is unsupported; use the private SSH tunnel")
 	}
 
+	acmeStaging := false
+	if value := os.Getenv("OVEK_ACME_STAGING"); value != "" {
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			return config{}, errors.New("OVEK_ACME_STAGING must be a boolean")
+		}
+		acmeStaging = parsed
+	}
+	if acmeEmail != "" {
+		address, err := mail.ParseAddress(acmeEmail)
+		if err != nil || address.Address != acmeEmail || len(acmeEmail) > 254 {
+			return config{}, errors.New("OVEK_ACME_EMAIL must be an email address without a display name")
+		}
+	}
 	workflowRunTimeout := defaultWorkflowRunTimeout
 	if workflowRunTimeoutValue := strings.TrimSpace(os.Getenv("OVEK_WORKFLOW_RUN_TIMEOUT")); workflowRunTimeoutValue != "" {
 		parsedWorkflowRunTimeout, err := time.ParseDuration(workflowRunTimeoutValue)
@@ -184,6 +203,7 @@ func loadConfig() (config, error) {
 		PublicAppsEnabled:        publicAppsEnabled,
 		PublicBrainEnabled:       publicBrainEnabled,
 		ACMEEmail:                acmeEmail,
+		ACMEStaging:              acmeStaging,
 		WorkflowRunTimeout:       workflowRunTimeout,
 	}, nil
 }

@@ -3,20 +3,16 @@ services:
     image: docker.io/library/traefik:v3.6
     container_name: traefik
     restart: unless-stopped
-    command:
-      - "--log.level=INFO"
-      - "--providers.file.directory=/var/lib/ovek/traefik/dynamic"
-      - "--providers.file.watch=true"
-      - "--entrypoints.web.address=:80"
-      - "--entrypoints.websecure.address=:443"
-      - "--certificatesresolvers.ovek.acme.email=${OVEK_ACME_EMAIL:-}"
-      - "--certificatesresolvers.ovek.acme.storage=/var/lib/ovek/traefik/acme/acme.json"
-      - "--certificatesresolvers.ovek.acme.httpchallenge=true"
-      - "--certificatesresolvers.ovek.acme.httpchallenge.entrypoint=web"
+    entrypoint: ["/bin/sh", "/usr/local/bin/ovek-traefik-entrypoint"]
+    environment:
+      - OVEK_ACME_EMAIL=${OVEK_ACME_EMAIL:-}
+      - OVEK_ACME_STAGING=${OVEK_ACME_STAGING:-false}
     ports:
       - "80:80"
+      - "127.0.0.1:8082:8082"
       - "443:443"
     volumes:
+      - "./scripts/traefik-vps-entrypoint.sh:/usr/local/bin/ovek-traefik-entrypoint:ro,z"
       - "./brain_data/traefik/dynamic:/var/lib/ovek/traefik/dynamic:ro,z"
       - "./brain_data/traefik/acme:/var/lib/ovek/traefik/acme:z"
     networks:
@@ -43,6 +39,7 @@ services:
       - OVEK_PUBLIC_APPS_ENABLED=${OVEK_PUBLIC_APPS_ENABLED:-false}
       - OVEK_PUBLIC_BRAIN_ENABLED=${OVEK_PUBLIC_BRAIN_ENABLED:-false}
       - OVEK_ACME_EMAIL=${OVEK_ACME_EMAIL:-}
+      - OVEK_ACME_STAGING=${OVEK_ACME_STAGING:-false}
     volumes:
       - "/run/podman/podman.sock:/run/podman/podman.sock"
       - "./brain_data:/var/lib/ovek:z"

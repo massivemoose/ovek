@@ -19,7 +19,7 @@ On a fresh Ubuntu VPS:
 3. `./scripts/ovek-vps-install.sh`
 4. `./scripts/ovek-vps-check.sh`
 
-Expected: `ovek.service` is enabled and running, `podman-restart.service` is enabled for reboot recovery, the runtime-only stack pulls and starts Brain and Traefik, the pinned PocketBase image is available for managed databases, and the read-only preflight check passes through Brain's public health endpoint. The default VPS stack always runs Brain with production authentication, disables Traefik's insecure API/dashboard, publishes no dashboard port, does not build Brain locally, and does not start server-side builder services.
+Expected: `ovek.service` is enabled and running, `podman-restart.service` is enabled for reboot recovery, the runtime-only stack pulls and starts Brain and Traefik, the pinned PocketBase image is available for managed databases, and the read-only preflight check passes through Brain's private readiness endpoint. The default VPS stack always runs Brain with production authentication, disables Traefik's insecure API/dashboard, publishes no dashboard port, does not build Brain locally, and does not start server-side builder services.
 
 By default, the installer pulls `ghcr.io/massivemoose/ovek-brain:<current-git-sha>` and uses `ghcr.io/massivemoose/ovek-pocketbase:v0.38.1` for managed project databases. To test different published images, set `OVEK_BRAIN_IMAGE` or `OVEK_POCKETBASE_IMAGE` when running the installer.
 
@@ -74,7 +74,7 @@ Expected: `./bin/ovek` exists.
 
 From your laptop:
 
-1. `ssh -N -L 8088:127.0.0.1:8081 -L 8089:127.0.0.1:80 <user>@<vps-host>`
+1. `ssh -N -L 8088:127.0.0.1:8081 -L 8089:127.0.0.1:8082 <user>@<vps-host>`
 
 Keep this terminal open while you use Ovek from your laptop.
 
@@ -229,3 +229,55 @@ To restart Ovek after pulling new repo changes on the VPS:
 1. `cd ovek`
 2. `./scripts/ovek-vps-install.sh`
 3. `./scripts/ovek-vps-check.sh`
+
+## Public HTTPS apps
+
+Public hosting requires a DNS base domain you control. For example, with
+`OVEK_PUBLIC_BASE_DOMAIN=staging.example.com`, project `signup-demo` is served at
+`https://signup-demo.staging.example.com`. Point that hostname (or a wildcard A
+record for the base domain) at the VPS. Configure matching AAAA records only if
+IPv6 routing to the VPS also works. Keep ports 80 and 443 reachable for HTTP-01
+validation and HTTPS.
+
+Set these entries in `/etc/ovek/ovek.env`, preserving its existing secrets:
+
+- `OVEK_PUBLIC_BASE_DOMAIN=staging.example.com`
+- `OVEK_PUBLIC_APPS_ENABLED=true`
+- `OVEK_PUBLIC_BRAIN_ENABLED=false`
+- `OVEK_ACME_EMAIL=`
+- `OVEK_ACME_STAGING=true`
+
+Replace the domain with your own. The certificate contact email is optional;
+leave it empty, or supply an address you control. It is not used for Ovek
+password recovery. Start with the staging certificate
+service; its certificates are deliberately untrusted by browsers. Staging account
+and certificate state uses `acme-staging.json`, while production uses `acme.json`.
+Both persist in `/var/lib/ovek/traefik/acme/`, with directory mode 0700 and file
+mode 0600. Switching `OVEK_ACME_STAGING=false` selects the separate production
+store. Only the selected certificate store is loaded, so a staging certificate
+cannot mask a trusted production certificate. Do not copy staging certificate
+state into production.
+
+1. `sudo systemctl restart ovek.service`
+2. `sudo ./scripts/ovek-vps-check.sh`
+3. `curl -I http://signup-demo.staging.example.com/`
+4. `curl -kI https://signup-demo.staging.example.com/`
+
+Expected: HTTP redirects to HTTPS and staging HTTPS reaches the app. `-k` is only
+for the untrusted staging certificate. After switching to production and
+restarting, validate without it:
+
+1. `curl -I https://signup-demo.staging.example.com/`
+
+Brain stays on server loopback port 8081 and is never routed by public Traefik,
+including when callers supply `Host: brain.localhost`. Project names `brain` and
+`traefik` are reserved for public app hosting. API project/job responses include
+`appUrl`; successful `ovek run`, `ovek deploy`, and project status display it.
+
+With public hosting disabled, apps use `.localhost` on the private Traefik
+listener at server loopback port 8082. The documented SSH app tunnel forwards
+laptop port 8089 there. Those local routes are not exposed on public ports 80/443.
+Changing the public setting reconciles and replaces the prior routes on restart.
+
+See the [Traefik ACME documentation](https://doc.traefik.io/traefik/v3.4/https/acme/)
+for certificate resolver, staging CA and storage-permission details.

@@ -82,6 +82,7 @@ type UpsertRegistryCredentialRequest struct {
 }
 
 type ProjectSummary struct {
+	AppURL              string  `json:"appUrl,omitempty"`
 	Name                string  `json:"name"`
 	Status              string  `json:"status"`
 	CurrentDeploymentID *string `json:"currentDeploymentId"`
@@ -109,6 +110,7 @@ type JobLinks struct {
 }
 
 type Job struct {
+	AppURL           string   `json:"appUrl,omitempty"`
 	ID               string   `json:"id"`
 	Type             string   `json:"type"`
 	ProjectName      string   `json:"projectName"`

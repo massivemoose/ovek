@@ -9,8 +9,9 @@ services:
       - "--providers.file.directory=/var/lib/ovek/traefik/dynamic"
       - "--providers.file.watch=true"
       - "--entrypoints.web.address=:80"
+      - "--entrypoints.localweb.address=:8082"
     ports:
-      - "80:80"
+      - "127.0.0.1:80:8082"
       - "8080:8080"
     volumes:
       - "./brain_data/traefik:/var/lib/ovek/traefik:ro,z"

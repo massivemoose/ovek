@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-const traefikWebEntrypoint = "web"
 const brainIngressFileName = "brain.yaml"
 
 type projectIngressManager interface {
@@ -27,18 +26,24 @@ type traefikFileIngress struct {
 	db        *sql.DB
 	runtime   appTargetResolver
 	configDir string
+	hosting   config
 }
 
-func newTraefikFileIngress(db *sql.DB, runtime appTargetResolver, configDir string) traefikFileIngress {
+func newTraefikFileIngress(db *sql.DB, runtime appTargetResolver, configDir string, hosting ...config) traefikFileIngress {
 	configDir = strings.TrimSpace(configDir)
 	if configDir == "" {
 		configDir = defaultTraefikDynamicConfigDir
 	}
 
+	var options config
+	if len(hosting) > 0 {
+		options = hosting[0]
+	}
 	return traefikFileIngress{
 		db:        db,
 		runtime:   runtime,
 		configDir: configDir,
+		hosting:   options,
 	}
 }
 
@@ -64,10 +69,18 @@ func (ingress traefikFileIngress) SyncProject(ctx context.Context, projectName s
 		return fmt.Errorf("resolve app target for project %q ingress: %w", projectName, err)
 	}
 
-	return ingress.writeConfig(
-		projectIngressFileName(projectName),
-		renderTraefikRouteConfig(projectRouteName(projectName), projectName+".localhost", target.URL),
-	)
+	host := projectName + ".localhost"
+	if ingress.hosting.PublicAppsEnabled {
+		publicHost, err := publicProjectHost(ingress.hosting.PublicBaseDomain, projectName)
+		if err != nil {
+			_ = ingress.RemoveProject(projectName)
+			return fmt.Errorf("invalid public hostname for project %q", projectName)
+		}
+		host = publicHost
+		resolver := "ovek"
+		return ingress.writeConfig(projectIngressFileName(projectName), renderPublicAppRoute(projectRouteName(projectName), host, target.URL, resolver))
+	}
+	return ingress.writeConfig(projectIngressFileName(projectName), renderTraefikRouteConfig(projectRouteName(projectName), host, target.URL))
 }
 
 func (ingress traefikFileIngress) SyncAll(ctx context.Context) error {
@@ -160,7 +173,7 @@ func renderTraefikRouteConfig(routeName string, hostRule string, serviceURL stri
 		"  routers:",
 		"    " + routeName + ":",
 		"      entryPoints:",
-		"        - " + traefikWebEntrypoint,
+		"        - localweb",
 		"      rule: Host(`" + hostRule + "`)",
 		"      service: " + routeName,
 		"  services:",

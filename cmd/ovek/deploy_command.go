@@ -125,6 +125,9 @@ func (cmd *deployCommand) Run(ctx context.Context, args []string) error {
 		{"Status", project.Status},
 		{"Current Deployment", stringOrDash(project.CurrentDeploymentID)},
 	})
+	if project.AppURL != "" {
+		output.WriteKeyValues(cmd.stdout, [][2]string{{"URL", project.AppURL}})
+	}
 	if hasRuntime {
 		_, _ = fmt.Fprintf(cmd.stdout, "Runtime  %s\n", runtimeAppSummary(runtimeView.App))
 	}

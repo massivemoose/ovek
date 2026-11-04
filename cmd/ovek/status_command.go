@@ -136,6 +136,9 @@ func (cmd *statusCommand) runProject(ctx context.Context, brainClient *client.Cl
 		{"Current Deployment", stringOrDash(project.CurrentDeploymentID)},
 		{"Created", project.CreatedAt},
 	})
+	if project.AppURL != "" {
+		output.WriteKeyValues(cmd.stdout, [][2]string{{"URL", project.AppURL}})
+	}
 
 	_, _ = fmt.Fprintln(cmd.stdout)
 	output.WriteSection(cmd.stdout, "Runtime")

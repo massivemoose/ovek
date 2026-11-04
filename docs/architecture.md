@@ -39,6 +39,26 @@ The launch auth model is single-owner. Production installs bootstrap one admin u
 
 Critical mutations require reauth with the owner password. That includes capsule runs, managed database initialization, registry credential mutations, API key lifecycle mutations, and password changes. HTTP auth failures stay generic to clients, while server logs and audit events retain operational reasons such as missing, malformed, revoked, or reauth-rejected credentials.
 
+## Public and private app routing
+
+Public app domains are validated ASCII DNS names (IDNs use their punycode form),
+canonicalized to lowercase, and bounded to leave room for a project label.
+Schemes, ports, wildcards, whitespace, IP literals and local/reserved suffixes are
+rejected, even while public hosting is disabled. Public projects reserve the
+names `brain` and `traefik`.
+
+When public apps are enabled, project routers use HTTPS on `websecure` with the
+selected ACME resolver, and HTTP on `web` redirects per app to HTTPS. HTTP-01
+challenge handling remains on port 80. Staging and production certificate stores
+are separate; startup loads only the selected store under the stable `ovek`
+resolver name. Loading both stores would let staging certificates mask production. Public app URLs are computed from the same hosting configuration
+for project/job responses and CLI output.
+
+When disabled, app routes use only `localweb`, published on server loopback port
+8082 for VPS installs. Local development maps loopback port 80 to that listener.
+Reconciliation replaces old routes when the mode changes. Brain remains private
+on its independent loopback port 8081 in either mode.
+
 ## HTTP Bounds
 
 Brain administration uses host loopback port 8081, reached remotely through SSH.
