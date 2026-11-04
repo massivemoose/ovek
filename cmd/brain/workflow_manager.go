@@ -23,13 +23,17 @@ type workflowProcessor interface {
 }
 
 type workflowManager struct {
-	db        *sql.DB
-	processor workflowProcessor
-	wake      chan struct{}
+	runError         error
+	executionContext context.Context
+	done             chan struct{}
+	db               *sql.DB
+	processor        workflowProcessor
+	wake             chan struct{}
 }
 
 func newWorkflowManager(db *sql.DB, processor workflowProcessor) *workflowManager {
 	return &workflowManager{
+		done:      make(chan struct{}),
 		db:        db,
 		processor: processor,
 		wake:      make(chan struct{}, 1),
@@ -45,7 +49,7 @@ func (manager *workflowManager) Start(ctx context.Context, runtime workflowRecov
 		return err
 	}
 
-	go manager.run(ctx)
+	go func() { defer close(manager.done); manager.run(ctx) }()
 	manager.Enqueue("")
 	return nil
 }
@@ -58,11 +62,15 @@ func (manager *workflowManager) Enqueue(_ string) {
 }
 
 func (manager *workflowManager) run(ctx context.Context) {
+	executionCtx := manager.executionContext
+	if executionCtx == nil {
+		executionCtx = ctx
+	}
 	// A sweep recovers committed inserts whose caller never sent its wake-up.
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || manager.runError != nil {
 			return
 		}
 		runID, found, err := claimNextQueuedWorkflowRun(ctx, manager.db)
@@ -77,7 +85,7 @@ func (manager *workflowManager) run(ctx context.Context) {
 			continue
 		}
 		if found {
-			manager.processClaimedRun(ctx, runID)
+			manager.processClaimedRun(executionCtx, runID)
 			continue
 		}
 		select {
@@ -102,6 +110,11 @@ func (manager *workflowManager) processClaimedRun(ctx context.Context, runID str
 	result, err := manager.processor.Process(ctx, run)
 	finishedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	if err != nil {
+		if errors.Is(err, errWorkflowCleanupUnconfirmed) {
+			manager.runError = err
+			log.Printf("workflow run %s cleanup unconfirmed; preserving recoverable state: %v", runID, err)
+			return
+		}
 		if errors.Is(err, errWorkflowRunTimedOut) {
 			if updateErr := markWorkflowRunTimedOut(manager.db, runID, finishedAt, err.Error(), result); updateErr != nil {
 				log.Printf("failed to mark workflow run %s timed out: %v", runID, updateErr)
@@ -189,4 +202,13 @@ func markWorkflowRunTerminal(db *sql.DB, runID string, status string, finishedAt
 	}
 
 	return requireUpdatedRow(updateResult, "mark terminal workflow run")
+}
+
+func (manager *workflowManager) Wait(ctx context.Context) error {
+	select {
+	case <-manager.done:
+		return manager.runError
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

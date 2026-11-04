@@ -22,6 +22,8 @@ type workflowScheduler struct {
 	cron     *cron.Cron
 	mu       sync.Mutex
 	entries  map[string]cron.EntryID
+	ctx      context.Context
+	stopped  bool
 }
 
 func newWorkflowScheduler(db *sql.DB, enqueuer workflowRunEnqueuer) *workflowScheduler {
@@ -30,10 +32,12 @@ func newWorkflowScheduler(db *sql.DB, enqueuer workflowRunEnqueuer) *workflowSch
 		enqueuer: enqueuer,
 		cron:     cron.New(cron.WithLocation(time.UTC)),
 		entries:  make(map[string]cron.EntryID),
+		ctx:      context.Background(),
 	}
 }
 
 func (scheduler *workflowScheduler) Start(ctx context.Context) error {
+	scheduler.ctx = ctx
 	workflows, err := listScheduledWorkflowDefinitions(ctx, scheduler.db)
 	if err != nil {
 		return err
@@ -47,7 +51,7 @@ func (scheduler *workflowScheduler) Start(ctx context.Context) error {
 	scheduler.cron.Start()
 	go func() {
 		<-ctx.Done()
-		scheduler.cron.Stop()
+		scheduler.Stop()
 	}()
 	return nil
 }
@@ -55,6 +59,9 @@ func (scheduler *workflowScheduler) Start(ctx context.Context) error {
 func (scheduler *workflowScheduler) Replace(workflow workflowDefinition) error {
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	if scheduler.stopped {
+		return fmt.Errorf("workflow scheduler is draining")
+	}
 
 	key := workflowScheduleKey(workflow.ProjectName, workflow.Name)
 	if entryID, ok := scheduler.entries[key]; ok {
@@ -66,7 +73,7 @@ func (scheduler *workflowScheduler) Replace(workflow workflowDefinition) error {
 	}
 
 	entryID, err := scheduler.cron.AddFunc(workflow.Schedule, func() {
-		run, err := createScheduledWorkflowRun(context.Background(), scheduler.db, workflow.ProjectName, workflow.Name)
+		run, err := createScheduledWorkflowRun(scheduler.ctx, scheduler.db, workflow.ProjectName, workflow.Name)
 		if err != nil {
 			log.Printf("failed to create scheduled workflow run for %s/%s: %v", workflow.ProjectName, workflow.Name, err)
 			return
@@ -126,4 +133,11 @@ func listScheduledWorkflowDefinitions(ctx context.Context, db *sql.DB) ([]workfl
 	}
 
 	return workflows, nil
+}
+
+func (scheduler *workflowScheduler) Stop() context.Context {
+	scheduler.mu.Lock()
+	defer scheduler.mu.Unlock()
+	scheduler.stopped = true
+	return scheduler.cron.Stop()
 }

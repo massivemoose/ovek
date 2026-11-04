@@ -79,6 +79,20 @@ type dockerRuntime struct {
 	hostname    func() (string, error)
 }
 
+func (runtime *dockerRuntime) Close() error {
+	if client, ok := runtime.client.(interface{ Close() error }); ok {
+		return client.Close()
+	}
+	return nil
+}
+
+func (runtime *podmanRuntime) Close() error {
+	if puller, ok := runtime.puller.(*podmanServiceImagePuller); ok {
+		puller.client.CloseIdleConnections()
+	}
+	return runtime.dockerRuntime.Close()
+}
+
 type podmanImagePuller interface {
 	PullImage(ctx context.Context, imageRef string, registryInsecure bool, credential *registryCredentialSecret) error
 }

@@ -2,6 +2,7 @@ services:
   traefik:
     image: docker.io/library/traefik:v3.6
     container_name: traefik
+    restart: unless-stopped
     command:
       - "--log.level=INFO"
       - "--providers.file.directory=/var/lib/ovek/traefik/dynamic"
@@ -24,6 +25,8 @@ services:
   brain:
     image: "${OVEK_BRAIN_IMAGE:?OVEK_BRAIN_IMAGE is required}"
     container_name: brain
+    restart: unless-stopped
+    stop_grace_period: 60s
     ports:
       - "127.0.0.1:8081:8081"
     security_opt:

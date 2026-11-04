@@ -13,6 +13,10 @@ import (
 
 const defaultWorkflowRunTimeout = 10 * time.Minute
 
+const workflowCleanupTimeout = 10 * time.Second
+
+var errWorkflowCleanupUnconfirmed = errors.New("workflow container cleanup unconfirmed")
+
 type managedWorkflowProcessor struct {
 	db                  *sql.DB
 	runtime             workflowExecutionRuntime
@@ -109,7 +113,14 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 		return result, fmt.Errorf("create workflow container: %w", err)
 	}
 	defer func() {
-		_ = processor.runtime.RemoveWorkflowContainer(context.Background(), containerID)
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowCleanupTimeout)
+		defer cancel()
+		if err != nil {
+			_ = processor.runtime.StopWorkflowContainer(cleanupCtx, containerID)
+		}
+		if cleanupErr := processor.runtime.RemoveWorkflowContainer(cleanupCtx, containerID); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("%w: %v", errWorkflowCleanupUnconfirmed, cleanupErr))
+		}
 	}()
 
 	if err := processor.runtime.StartWorkflowContainer(ctx, containerID); err != nil {
@@ -121,6 +132,8 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 		return result, fmt.Errorf("stream workflow container logs: %w", err)
 	}
 	logCopyDone := make(chan error, 1)
+	stopLogs := context.AfterFunc(ctx, func() { _ = logs.Close() })
+	defer stopLogs()
 	go func() {
 		defer logs.Close()
 		_, copyErr := io.Copy(logWriter, logs)
@@ -133,9 +146,12 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 	exitCode, err := processor.runtime.WaitWorkflowContainer(runCtx, containerID)
 	result.ExitCode = &exitCode
 	if errors.Is(err, context.DeadlineExceeded) {
-		_ = processor.runtime.StopWorkflowContainer(context.Background(), containerID)
+		_ = logs.Close()
 		<-logCopyDone
 		return result, fmt.Errorf("%w after %s", errWorkflowRunTimedOut, processor.timeout)
+	}
+	if err != nil {
+		_ = logs.Close()
 	}
 	logCopyErr := <-logCopyDone
 	if err != nil {

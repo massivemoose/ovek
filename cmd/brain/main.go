@@ -4,32 +4,50 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
 const listenAddr = ":8081"
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := runBrain(ctx); err != nil {
+		log.Printf("brain failed: %v", err)
+		os.Exit(1)
+	}
+}
+
+func runBrain(ctx context.Context) (resultErr error) {
 	cfg, err := loadConfig()
 	if err != nil {
-		log.Fatalf("failed to load config: %v", err)
+		return fmt.Errorf("failed to load config: %w", err)
 	}
 
 	db, err := openBrainDB(cfg.DataDir)
 	if err != nil {
-		log.Fatalf("failed to open brain database: %v", err)
+		return fmt.Errorf("failed to open brain database: %w", err)
 	}
+	resourcesSafe := true
 	defer func() {
+		if !resourcesSafe {
+			return
+		}
 		if err := db.Close(); err != nil {
-			log.Printf("failed to close brain database: %v", err)
+			resultErr = errors.Join(resultErr, fmt.Errorf("close brain database: %w", err))
 		}
 	}()
 
 	secretCipher, err := loadSecretCipher(cfg.DataDir)
 	if err != nil {
-		log.Fatalf("failed to load secret key: %v", err)
+		return fmt.Errorf("failed to load secret key: %v", err)
 	}
 	projectConfigStore := newProjectConfigStore(db, secretCipher)
 	projectPocketBaseStore := newProjectPocketBaseStore(db, secretCipher)
@@ -37,19 +55,28 @@ func main() {
 
 	runtime, err := newRuntimeFromConfig(cfg, registryCredentialStore)
 	if err != nil {
-		log.Fatalf("failed to create runtime: %v", err)
+		return fmt.Errorf("failed to create runtime: %v", err)
 	}
+	defer func() {
+		if resourcesSafe {
+			if closer, ok := runtime.(interface{ Close() error }); ok {
+				if err := closer.Close(); err != nil {
+					resultErr = errors.Join(resultErr, err)
+				}
+			}
+		}
+	}()
 	ingress := newTraefikFileIngress(db, runtime, cfg.TraefikDynamicConfigDir)
 	if err := ingress.RemoveBrainRoute(); err != nil {
-		log.Fatalf("failed to remove legacy public Brain route: %v", err)
+		return fmt.Errorf("failed to remove legacy public Brain route: %v", err)
 	}
-	if err := newStartupDeploymentReconciler(db, runtime).Reconcile(context.Background()); err != nil {
-		log.Fatalf("failed to reconcile startup deployment state: %v", err)
+	if err := newStartupDeploymentReconciler(db, runtime).Reconcile(ctx); err != nil {
+		return fmt.Errorf("failed to reconcile startup deployment state: %v", err)
 	}
 	if err := reconcileAllProjectStatuses(db); err != nil {
-		log.Fatalf("failed to reconcile startup project status state: %v", err)
+		return fmt.Errorf("failed to reconcile startup project status state: %v", err)
 	}
-	if err := ingress.SyncAll(context.Background()); err != nil {
+	if err := ingress.SyncAll(ctx); err != nil {
 		log.Printf("warning: failed to fully reconcile startup ingress state: %v", err)
 	}
 	processor := newManagedDeploymentProcessor(
@@ -85,20 +112,75 @@ func main() {
 	projectPocketBaseService := newManagedProjectPocketBaseService(db, runtime, cfg.ProjectsHostDataDir, cfg.PocketBaseImage, projectPocketBaseStore, projectConfigStore)
 	jobManager := newJobManager(db, processor, artifactCleaner)
 	jobManager.ingress = ingress
-	workerContext, cancelWorker := context.WithCancel(context.Background())
-	defer cancelWorker()
+	claimsContext, cancelClaims := context.WithCancel(ctx)
+	executionContext, cancelExecution := context.WithCancel(context.Background())
+	httpContext, cancelHTTP := context.WithCancel(context.Background())
+	defer cancelClaims()
+	defer cancelExecution()
+	defer cancelHTTP()
+	jobManager.executionContext = executionContext
+	listener, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return fmt.Errorf("listen for Brain: %w", err)
+	}
+	defer listener.Close()
+	var jobsStarted, workflowsStarted bool
+	var workflowScheduler *workflowScheduler
 
 	workflowProcessor := newManagedWorkflowProcessor(db, runtime, cfg.DataDir, cfg.ProjectsHostDataDir, cfg.PocketBaseImage, projectConfigStore, cfg.WorkflowRunTimeout)
 	workflowManager := newWorkflowManager(db, workflowProcessor)
-	if err := workflowManager.Start(workerContext, runtime); err != nil {
-		log.Fatalf("failed to start workflow manager: %v", err)
+	defer func() {
+		cancelClaims()
+		cancelExecution()
+		cancelHTTP()
+		if errors.Is(resultErr, errBrainShutdownIncomplete) {
+			resourcesSafe = false
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), brainForcedCleanupTimeout)
+		defer cancel()
+		if workflowScheduler != nil {
+			select {
+			case <-workflowScheduler.Stop().Done():
+			case <-cleanupCtx.Done():
+				resourcesSafe = false
+				resultErr = errors.Join(resultErr, errBrainShutdownIncomplete)
+				return
+			}
+		}
+		if workflowsStarted {
+			if err := workflowManager.Wait(cleanupCtx); err != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					resourcesSafe = false
+					resultErr = errors.Join(resultErr, errBrainShutdownIncomplete)
+				} else {
+					resultErr = errors.Join(resultErr, err)
+				}
+			}
+		}
+		if jobsStarted {
+			if err := jobManager.Wait(cleanupCtx); err != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					resourcesSafe = false
+					resultErr = errors.Join(resultErr, errBrainShutdownIncomplete)
+				} else {
+					resultErr = errors.Join(resultErr, err)
+				}
+			}
+		}
+	}()
+	workflowManager.executionContext = executionContext
+	if err := workflowManager.Start(claimsContext, runtime); err != nil {
+		return fmt.Errorf("failed to start workflow manager: %w", err)
 	}
-	if err := jobManager.Start(workerContext); err != nil {
-		log.Fatalf("failed to start job manager: %v", err)
+	workflowsStarted = true
+	if err := jobManager.Start(claimsContext); err != nil {
+		return fmt.Errorf("failed to start job manager: %w", err)
 	}
-	workflowScheduler := newWorkflowScheduler(db, workflowManager)
-	if err := workflowScheduler.Start(workerContext); err != nil {
-		log.Fatalf("failed to start workflow scheduler: %v", err)
+	jobsStarted = true
+	workflowScheduler = newWorkflowScheduler(db, workflowManager)
+	if err := workflowScheduler.Start(claimsContext); err != nil {
+		return fmt.Errorf("failed to start workflow scheduler: %w", err)
 	}
 
 	server := newBrainHTTPServer(newHandlerWithRegistryStore(
@@ -117,10 +199,12 @@ func main() {
 
 	log.Printf("brain listening on %s", listenAddr)
 
-	err = server.ListenAndServe()
-	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatalf("brain server failed: %v", err)
+	server.BaseContext = func(net.Listener) context.Context { return httpContext }
+	resultErr = (brainLifecycle{server: server, listener: listener, jobs: jobManager, workflows: workflowManager, scheduler: workflowScheduler, cancelClaims: cancelClaims, cancelExecution: cancelExecution, cancelHTTP: cancelHTTP, drainTimeout: brainDrainTimeout, cleanupTimeout: brainForcedCleanupTimeout}).serve(ctx)
+	if errors.Is(resultErr, errBrainShutdownIncomplete) {
+		resourcesSafe = false
 	}
+	return resultErr
 }
 
 func newHandler(cfg config, db *sql.DB, enqueuer deploymentEnqueuer, cleaner projectCleanupService, projectRuntimeService projectRuntimeService, projectPocketBaseService managedProjectPocketBaseService, configStores ...projectConfigStore) http.Handler {

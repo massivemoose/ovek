@@ -4,7 +4,7 @@ set -euo pipefail
 
 env_file="${OVEK_ENV_FILE:-/etc/ovek/ovek.env}"
 data_dir="${OVEK_DATA_DIR:-/var/lib/ovek}"
-brain_url="${OVEK_CHECK_BRAIN_URL:-http://127.0.0.1:8081/healthz}"
+brain_url="${OVEK_CHECK_BRAIN_URL:-http://127.0.0.1:8081/readyz}"
 
 failures=0
 warnings=0

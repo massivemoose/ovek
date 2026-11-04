@@ -94,6 +94,23 @@ an omission marker (valid JSON for audit details), preserving no partial input.
 Authentication diagnostic paths are capped at 512 bytes and quoted in logs.
 Existing stored records are unchanged.
 
+## Shutdown and Supervision
+
+SIGTERM/SIGINT stops new HTTP admission, scheduled callbacks and worker claims.
+`/readyz` reports readiness while serving. Active HTTP and job/workflow execution
+have up to 30 seconds to drain. After that, Brain cancels execution and HTTP,
+closes connections and allows ten more seconds for independent cleanup.
+Queued work remains queued; interrupted workflow execution is never replayed.
+If container removal cannot be confirmed, its row stays recoverable and further
+workflow claims stop. Startup reconciliation must confirm cleanup before dispatch.
+
+Workers, scheduler callbacks and HTTP handlers finish before SQLite/runtime clients
+close. If forced cleanup cannot finish within the budget, Brain exits with an
+error and leaves state for restart recovery. Containers allow 60 seconds to stop;
+the VPS systemd unit allows 90 seconds and stops services without deleting the
+networks still used by app containers. Brain and Traefik use `unless-stopped`
+restart policies; workflow containers retain their no-restart policy.
+
 ## Managed Data
 
 PocketBase is managed per project for the MVP. `ovek db init <project> --app-secrets` creates or verifies the sidecar, initializes app-facing credentials, and stores those credentials as normal project env/secrets for the next capsule run.

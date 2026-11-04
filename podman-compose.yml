@@ -2,6 +2,7 @@ services:
   traefik:
     image: docker.io/library/traefik:v3.6
     container_name: traefik
+    restart: unless-stopped
     command:
       - "--log.level=INFO"
       - "--api.insecure=true"
@@ -20,6 +21,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.brain
+    restart: unless-stopped
+    stop_grace_period: 60s
     ports:
       - "127.0.0.1:8081:8081"
     security_opt:

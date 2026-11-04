@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	workflowStopTimeoutSeconds   = 10
+	workflowStopTimeoutSeconds   = 5
 	workflowPayloadContainerPath = "/var/run/ovek/workflow-payload.json"
 )
 

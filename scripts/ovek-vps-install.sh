@@ -296,8 +296,9 @@ ExecStartPre=/bin/sh -lc '/usr/bin/podman pull "\$OVEK_BRAIN_IMAGE"'
 ExecStartPre=/usr/bin/podman pull ${traefik_image}
 ExecStartPre=/usr/bin/podman pull ${pocketbase_image}
 ExecStart=/bin/sh -lc '${compose_cmd} -f ${vps_compose_file} up -d --force-recreate'
-ExecStop=/bin/sh -lc '${compose_cmd} -f ${vps_compose_file} down'
+ExecStop=/bin/sh -lc '${compose_cmd} -f ${vps_compose_file} stop -t 60'
 TimeoutStartSec=600
+TimeoutStopSec=90
 
 [Install]
 WantedBy=multi-user.target

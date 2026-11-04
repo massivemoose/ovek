@@ -35,11 +35,13 @@ type deploymentProcessor interface {
 }
 
 type jobManager struct {
-	db              *sql.DB
-	processor       deploymentProcessor
-	artifactCleaner registryArtifactCleaner
-	ingress         projectIngressManager
-	wake            chan struct{}
+	executionContext context.Context
+	done             chan struct{}
+	db               *sql.DB
+	processor        deploymentProcessor
+	artifactCleaner  registryArtifactCleaner
+	ingress          projectIngressManager
+	wake             chan struct{}
 }
 
 func newJobManager(db *sql.DB, processor deploymentProcessor, artifactCleaners ...registryArtifactCleaner) *jobManager {
@@ -49,6 +51,7 @@ func newJobManager(db *sql.DB, processor deploymentProcessor, artifactCleaners .
 	}
 
 	return &jobManager{
+		done:            make(chan struct{}),
 		db:              db,
 		processor:       processor,
 		artifactCleaner: artifactCleaner,
@@ -64,7 +67,7 @@ func (manager *jobManager) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	go manager.run(ctx)
+	go func() { defer close(manager.done); manager.run(ctx) }()
 	manager.Enqueue("")
 	return nil
 }
@@ -77,6 +80,10 @@ func (manager *jobManager) Enqueue(_ string) {
 }
 
 func (manager *jobManager) run(ctx context.Context) {
+	executionCtx := manager.executionContext
+	if executionCtx == nil {
+		executionCtx = ctx
+	}
 	// Recover committed inserts even when their caller missed the wake-up.
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -95,7 +102,7 @@ func (manager *jobManager) run(ctx context.Context) {
 			continue
 		}
 		if found {
-			manager.processClaimedJob(ctx, jobID)
+			manager.processClaimedJob(executionCtx, jobID)
 			continue
 		}
 		select {
@@ -578,4 +585,13 @@ func getDeploymentManagedImageRef(db *sql.DB, projectName string, deploymentID s
 	}
 
 	return imageRef, !sourceType.Valid || sourceType.String == jobSourceTypeRepo, true, nil
+}
+
+func (manager *jobManager) Wait(ctx context.Context) error {
+	select {
+	case <-manager.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
