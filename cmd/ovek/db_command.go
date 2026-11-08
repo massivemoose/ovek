@@ -113,6 +113,13 @@ func (cmd *dbCommand) runTunnel(ctx context.Context, brainClient *client.Client,
 		return fmt.Errorf("ovek db tunnel --listen must be a loopback host:port")
 	}
 
+	status, err := brainClient.GetProjectPocketBase(ctx, projectName)
+	if err != nil {
+		return err
+	}
+	if status.DatabaseMode == brainapi.DatabaseModeNone {
+		return fmt.Errorf("database not configured (databaseMode=none)")
+	}
 	listener, err := net.Listen("tcp", listenAddress)
 	if err != nil {
 		return fmt.Errorf("listen for Database tunnel: %w", err)
@@ -206,6 +213,10 @@ func runDatabaseInitMutation(ctx context.Context, brainClient *client.Client, pr
 
 func writeDatabaseStatus(w io.Writer, status brainapi.ProjectPocketBaseStatus) {
 	output.WriteSection(w, "Database")
+	if status.DatabaseMode == brainapi.DatabaseModeNone {
+		output.WriteKeyValues(w, [][2]string{{"Project", status.ProjectName}, {"Database", "not configured (databaseMode=none)"}})
+		return
+	}
 	pairs := [][2]string{
 		{"Project", status.ProjectName},
 		{"Provider", "PocketBase"},

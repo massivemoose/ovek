@@ -1128,3 +1128,36 @@ func restrictRedirects(original *http.Client) *http.Client {
 	}
 	return &configured
 }
+
+func (client *Client) GetProjectSettings(ctx context.Context, project string) (brainapi.ProjectSettings, error) {
+	data, err := client.getJSON(ctx, "/v1/projects/"+url.PathEscape(strings.TrimSpace(project))+"/settings")
+	if err != nil {
+		return brainapi.ProjectSettings{}, err
+	}
+	var settings brainapi.ProjectSettings
+	err = json.Unmarshal(data, &settings)
+	return settings, err
+}
+
+func (client *Client) SetProjectSettings(ctx context.Context, project string, body brainapi.SetProjectSettingsRequest) (brainapi.ProjectSettings, error) {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return brainapi.ProjectSettings{}, err
+	}
+	request, err := client.newRequest(ctx, http.MethodPut, "/v1/projects/"+url.PathEscape(strings.TrimSpace(project))+"/settings", bytes.NewReader(payload))
+	if err != nil {
+		return brainapi.ProjectSettings{}, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.operationClient.Do(request)
+	if err != nil {
+		return brainapi.ProjectSettings{}, err
+	}
+	defer response.Body.Close()
+	if err := decodeAPIError(response); err != nil {
+		return brainapi.ProjectSettings{}, err
+	}
+	var settings brainapi.ProjectSettings
+	err = decodeJSONResponse(response.Body, &settings)
+	return settings, err
+}

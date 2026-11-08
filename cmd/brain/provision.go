@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/massivemoose/ovek/internal/brainapi"
 )
 
 type projectProvisioner interface {
@@ -63,12 +65,19 @@ func (processor managedDeploymentProcessor) Process(ctx context.Context, job job
 		}
 	}()
 
-	if err := updateJobPhase(processor.db, job.ID, jobPhaseProvisioningPB); err != nil {
+	settings, err := loadProjectSettings(ctx, processor.db, job.ProjectName)
+	if err != nil {
 		return result, err
 	}
-	appendJobLogLine(result.LogPath, "lifecycle: provisioning PocketBase", result.LogScrubber)
-	if _, err := processor.provisioner.EnsureProjectPocketBase(ctx, job.ProjectName, processor.pocketBaseImage, processor.projectsHostDataDir); err != nil {
-		return result, fmt.Errorf("ensure PocketBase: %w", err)
+	job.DatabaseMode = settings.DatabaseMode
+	if job.DatabaseMode != brainapi.DatabaseModeNone {
+		if err := updateJobPhase(processor.db, job.ID, jobPhaseProvisioningPB); err != nil {
+			return result, err
+		}
+		appendJobLogLine(result.LogPath, "lifecycle: provisioning PocketBase", result.LogScrubber)
+		if _, err := processor.provisioner.EnsureProjectPocketBase(ctx, job.ProjectName, processor.pocketBaseImage, processor.projectsHostDataDir); err != nil {
+			return result, fmt.Errorf("ensure PocketBase: %w", err)
+		}
 	}
 	if err := updateJobPhase(processor.db, job.ID, jobPhaseStartingApp); err != nil {
 		return result, err
@@ -88,7 +97,9 @@ func (processor managedDeploymentProcessor) Process(ctx context.Context, job job
 
 	result.AppContainerName = appContainerName(job.ProjectName, job.ID)
 	result.NetworkName = projectNetworkName(job.ProjectName)
-	result.PocketBaseContainerName = pocketBaseContainerName(job.ProjectName)
+	if job.DatabaseMode != brainapi.DatabaseModeNone {
+		result.PocketBaseContainerName = pocketBaseContainerName(job.ProjectName)
+	}
 
 	if err := updateJobPhase(processor.db, job.ID, jobPhasePromoting); err != nil {
 		return result, err

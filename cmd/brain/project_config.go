@@ -243,6 +243,9 @@ func (store projectConfigStore) ResolveRuntimeConfig(ctx context.Context, projec
 
 	config := resolvedProjectConfig{RevisionID: revisionID}
 	for _, record := range records {
+		if err := validateProjectEnvName(record.Name); err != nil {
+			return resolvedProjectConfig{}, err
+		}
 		value := record.Value
 		if record.Secret {
 			value, err = store.cipher.Decrypt(record.Value)

@@ -145,10 +145,14 @@ func (cmd *statusCommand) runProject(ctx context.Context, brainClient *client.Cl
 	if !hasRuntime {
 		output.WriteEmpty(cmd.stdout, "No runtime is currently available.")
 	} else {
+		databaseSummary := runtimeContainerSummary(runtimeView.PocketBase)
+		if runtimeView.DatabaseMode == brainapi.DatabaseModeNone {
+			databaseSummary = "not configured (databaseMode=none)"
+		}
 		runtimePairs := [][2]string{
 			{"Deployment", stringOrDash(runtimeView.CurrentDeploymentID)},
 			{"App", runtimeAppSummary(runtimeView.App)},
-			{"Database", runtimeContainerSummary(runtimeView.PocketBase)},
+			{"Database", databaseSummary},
 			{"Network", runtimeNetworkSummary(runtimeView.Network)},
 		}
 		output.WriteKeyValues(cmd.stdout, runtimePairs)

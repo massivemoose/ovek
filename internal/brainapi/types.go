@@ -110,6 +110,8 @@ type JobLinks struct {
 }
 
 type Job struct {
+	// DatabaseMode is resolved by the processor while queued/active work prevents settings changes.
+	DatabaseMode     string   `json:"-"`
 	AppURL           string   `json:"appUrl,omitempty"`
 	ID               string   `json:"id"`
 	Type             string   `json:"type"`
@@ -155,6 +157,8 @@ type WorkflowRunLinks struct {
 }
 
 type WorkflowRun struct {
+	// DatabaseMode is resolved by the processor while queued/active work prevents settings changes.
+	DatabaseMode       string           `json:"-"`
 	ID                 string           `json:"id"`
 	ProjectName        string           `json:"projectName"`
 	WorkflowName       string           `json:"workflowName"`
@@ -236,7 +240,21 @@ type ProjectEnvironmentMutation struct {
 	Entry      *ProjectEnvironmentEntry `json:"entry,omitempty"`
 }
 
+const DatabaseModePocketBase = "pocketbase"
+const DatabaseModeNone = "none"
+
+type ProjectSettings struct {
+	DatabaseMode string `json:"databaseMode"`
+	Version      int    `json:"version"`
+}
+
+type SetProjectSettingsRequest struct {
+	DatabaseMode string `json:"databaseMode"`
+	Create       bool   `json:"create,omitempty"`
+}
+
 type ProjectPocketBaseStatus struct {
+	DatabaseMode         string  `json:"databaseMode"`
 	ProjectName          string  `json:"projectName"`
 	ContainerName        string  `json:"containerName"`
 	Running              bool    `json:"running"`
@@ -268,6 +286,7 @@ type ProjectRuntimeNetwork struct {
 }
 
 type ProjectRuntime struct {
+	DatabaseMode        string                   `json:"databaseMode"`
 	ProjectName         string                   `json:"projectName"`
 	CurrentDeploymentID *string                  `json:"currentDeploymentId"`
 	App                 *ProjectRuntimeApp       `json:"app"`

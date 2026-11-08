@@ -295,6 +295,10 @@ CREATE UNIQUE INDEX idx_workflow_runs_idempotency
 		name:    "index durable deployment dispatch",
 		upSQL:   `CREATE INDEX idx_jobs_status_created ON jobs(status, created_at, id);`,
 	},
+	{version: 13, name: "add project database settings", upSQL: `
+ALTER TABLE projects ADD COLUMN database_mode TEXT NOT NULL DEFAULT 'pocketbase' CHECK (database_mode IN ('pocketbase','none'));
+ALTER TABLE projects ADD COLUMN settings_version INTEGER NOT NULL DEFAULT 1;
+`},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {

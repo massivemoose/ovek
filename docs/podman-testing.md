@@ -152,3 +152,11 @@ On Linux:
 Brain requests use loopback port 8081; app probes use port 80. Override them
 separately with `OVEK_BASE_URL` and `OVEK_APP_BASE_URL`. The capsule smoke CLI
 endpoint can also be overridden with `OVEK_BRAIN_URL`.
+
+## Optional managed database acceptance
+
+`TestProjectDatabasePodmanAcceptance` exercises both database modes against a real rootful Linux Podman socket. It creates only `h02-no-db` and `h02-signup`, uses a fresh private state directory, and removes their runtime resources afterward. Run it inside a disposable Brain-like container attached to `ovek-net`, with the Podman socket and acceptance directory mounted at the same absolute host/container paths. PocketBase readiness needs the caller's container identity; running the executable directly on the host does not reproduce this network contract.
+
+Build `cmd/brain/testdata/database-mode-probe.go` as a static Linux executable named `database-mode-probe`. The adjacent `Containerfile.database-mode-app` and `Containerfile.database-mode-workflow` build the expected `localhost/ovek-h02-app:test` and `localhost/ovek-h02-workflow:test` images. Pre-pull the canonical `ghcr.io/massivemoose/ovek-signup-example:latest` and configured PocketBase image. The test verifies cached image availability rather than publishing these local fixture capsules; registry/release acceptance remains separate.
+
+Build the Brain test executable for Linux, then run only `TestProjectDatabasePodmanAcceptance` with `OVEK_DATABASE_PODMAN_ACCEPTANCE=1` and `OVEK_DATABASE_ACCEPTANCE_DIR` set to that fresh private directory. The normal Go suite skips this opt-in test. No public route, certificate order, live trading workload, or production Brain state is involved.

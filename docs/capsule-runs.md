@@ -134,3 +134,5 @@ Open a database tunnel for dashboard/API inspection:
 1. `./bin/ovek db tunnel <project> --listen 127.0.0.1:8091`
 
 Success: the tunnel stays open and forwards to the managed PocketBase sidecar.
+
+For apps that do not use managed PocketBase, select `databaseMode=none` before deploying. See [project database settings](project-settings.md) for the CLI/API contract and safe mode changes.

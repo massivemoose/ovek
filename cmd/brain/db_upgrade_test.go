@@ -38,6 +38,8 @@ func TestOpenBrainDBPreservesPopulatedV9Fixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Inspect the same data after upgrading and after reopening the upgraded DB.
+		assertTextValue(t, db, "projects", "database_mode", "name = 'fixture-app'", "pocketbase")
+		assertTextValue(t, db, "projects", "settings_version", "name = 'fixture-app'", "1")
 		assertTextValue(t, db, "projects", "current_deployment_id", "name = 'fixture-app'", "fixture-deploy")
 		assertTextValue(t, db, "deployments", "config_revision_id", "id = 'fixture-deploy'", "fixture-config")
 		assertTextValue(t, db, "jobs", "source_ref", "id = 'fixture-deploy'", "registry.example.invalid/app:v1")

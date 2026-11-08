@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/massivemoose/ovek/internal/brainapi"
 	"io"
 	"net/http"
 	"strings"
@@ -229,14 +230,21 @@ func (service managedProjectRuntimeService) GetRuntime(ctx context.Context, proj
 		}
 	}
 
-	pocketBase, found, err := service.runtime.GetProjectPocketBaseRuntime(ctx, projectName)
+	settings, err := loadProjectSettings(ctx, service.db, projectName)
 	if err != nil {
-		return projectRuntimeView{}, fmt.Errorf("get PocketBase runtime: %w", err)
+		return projectRuntimeView{}, err
 	}
-	if found {
-		runtimeView.PocketBase = &pocketBase
-	}
+	runtimeView.DatabaseMode = settings.DatabaseMode
+	if settings.DatabaseMode != brainapi.DatabaseModeNone {
+		pocketBase, found, err := service.runtime.GetProjectPocketBaseRuntime(ctx, projectName)
+		if err != nil {
+			return projectRuntimeView{}, fmt.Errorf("get PocketBase runtime: %w", err)
+		}
+		if found {
+			runtimeView.PocketBase = &pocketBase
+		}
 
+	}
 	network, found, err := service.runtime.GetProjectNetworkRuntime(ctx, projectName)
 	if err != nil {
 		return projectRuntimeView{}, fmt.Errorf("get project network runtime: %w", err)

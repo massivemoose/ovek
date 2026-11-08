@@ -233,6 +233,9 @@ func newHandlerWithRegistryStore(cfg config, db *sql.DB, enqueuer deploymentEnqu
 	apiMux.HandleFunc("POST /v1/auth/api-keys", requireCriticalReauth(cfg, db, "auth.api_key_create.authorized", handleCreateAPIKey(db)))
 	apiMux.HandleFunc("DELETE /v1/auth/api-keys/{keyID}", requireCriticalReauth(cfg, db, "auth.api_key_revoke.authorized", handleRevokeAPIKey(db)))
 	apiMux.HandleFunc("POST /v1/auth/password", requireCriticalReauth(cfg, db, "auth.password_change.authorized", handleChangePassword(db)))
+	settingsService := projectSettingsService{db: db, runtime: projectPocketBaseService.runtime, projectsHostDataDir: cfg.ProjectsHostDataDir}
+	apiMux.HandleFunc("GET /v1/projects/{projectName}/settings", handleProjectSettings(settingsService))
+	apiMux.HandleFunc("PUT /v1/projects/{projectName}/settings", requireCriticalReauth(cfg, db, "project_settings.authorized", handleProjectSettings(settingsService)))
 	apiMux.HandleFunc("GET /v1/projects", handleListProjects(db))
 	apiMux.HandleFunc("GET /v1/projects/{projectName}", handleGetProject(db))
 	apiMux.HandleFunc("GET /v1/projects/{projectName}/deployments", handleListProjectDeployments(db))

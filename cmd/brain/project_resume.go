@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/massivemoose/ovek/internal/brainapi"
 )
 
 type projectResumeRuntime interface {
@@ -36,13 +38,20 @@ func resumeRunningProjects(ctx context.Context, db *sql.DB, runtime projectResum
 		if !found {
 			continue
 		}
-		if _, err := runtime.EnsureProjectPocketBase(ctx, name, pocketBaseImage, projectsHostDataDir); err != nil {
-			failures = append(failures, fmt.Errorf("resume project %q database: %w", name, err))
+		settings, err := loadProjectSettings(ctx, db, name)
+		if err != nil {
+			failures = append(failures, err)
 			continue
 		}
-		if err := runtime.WaitForProjectPocketBaseReady(ctx, name); err != nil {
-			failures = append(failures, fmt.Errorf("wait for resumed project %q database: %w", name, err))
-			continue
+		if settings.DatabaseMode != brainapi.DatabaseModeNone {
+			if _, err := runtime.EnsureProjectPocketBase(ctx, name, pocketBaseImage, projectsHostDataDir); err != nil {
+				failures = append(failures, fmt.Errorf("resume project %q database: %w", name, err))
+				continue
+			}
+			if err := runtime.WaitForProjectPocketBaseReady(ctx, name); err != nil {
+				failures = append(failures, fmt.Errorf("wait for resumed project %q database: %w", name, err))
+				continue
+			}
 		}
 		if err := runtime.StartProjectApp(ctx, deployment); err != nil {
 			failures = append(failures, fmt.Errorf("resume project %q app: %w", name, err))

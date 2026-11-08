@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/massivemoose/ovek/internal/brainapi"
 )
 
 const defaultWorkflowRunTimeout = 10 * time.Minute
@@ -81,13 +83,20 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 	if _, err := processor.runtime.EnsureProjectNetwork(ctx, run.ProjectName); err != nil {
 		return result, fmt.Errorf("ensure project network: %w", err)
 	}
-	if _, err := processor.runtime.EnsureProjectPocketBase(ctx, run.ProjectName, processor.pocketBaseImage, processor.projectsHostDataDir); err != nil {
-		return result, fmt.Errorf("ensure PocketBase: %w", err)
+	settings, err := loadProjectSettings(ctx, processor.db, run.ProjectName)
+	if err != nil {
+		return result, err
 	}
-	if err := processor.runtime.WaitForProjectPocketBaseReady(ctx, run.ProjectName); err != nil {
-		return result, fmt.Errorf("wait for PocketBase readiness: %w", err)
-	}
+	run.DatabaseMode = settings.DatabaseMode
+	if run.DatabaseMode != brainapi.DatabaseModeNone {
+		if _, err := processor.runtime.EnsureProjectPocketBase(ctx, run.ProjectName, processor.pocketBaseImage, processor.projectsHostDataDir); err != nil {
+			return result, fmt.Errorf("ensure PocketBase: %w", err)
+		}
+		if err := processor.runtime.WaitForProjectPocketBaseReady(ctx, run.ProjectName); err != nil {
+			return result, fmt.Errorf("wait for PocketBase readiness: %w", err)
+		}
 
+	}
 	runtimeConfig, err := processor.configStore.ResolveRuntimeConfig(ctx, run.ProjectName, run.ConfigRevisionID)
 	if err != nil {
 		return result, fmt.Errorf("resolve project config: %w", err)

@@ -1,0 +1,3 @@
+FROM docker.io/library/debian:bookworm-slim
+COPY database-mode-probe /probe
+CMD ["/probe", "workflow"]

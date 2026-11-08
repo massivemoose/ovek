@@ -33,14 +33,12 @@ func workflowContainerName(projectName string, workflowName string, runID string
 }
 
 func workflowContainerEnv(run workflowRun, env []string) []string {
-	builtins := []string{
-		appPortEnv,
-		appPocketBaseURLEnv,
+	builtins := append(appEnvironment(nil, run.DatabaseMode), []string{
 		"OVEK_PROJECT=" + run.ProjectName,
 		"OVEK_WORKFLOW=" + run.WorkflowName,
 		"OVEK_WORKFLOW_RUN_ID=" + run.ID,
 		"OVEK_WORKFLOW_PAYLOAD_FILE=" + workflowPayloadContainerPath,
-	}
+	}...)
 	return append(builtins, env...)
 }
 

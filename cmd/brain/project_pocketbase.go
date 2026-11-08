@@ -121,7 +121,7 @@ func handleInitProjectPocketBase(service managedProjectPocketBaseService) http.H
 		}
 
 		status, err := service.Init(r.Context(), projectName, request, requestActor(r))
-		if errors.Is(err, errProjectPocketBaseAlreadyInitialized) {
+		if errors.Is(err, errProjectPocketBaseAlreadyInitialized) || errors.Is(err, errDatabaseNotConfigured) {
 			writeJSONError(w, http.StatusConflict, errorCodeInvalidPocketBase, err.Error())
 			return
 		}
@@ -147,7 +147,10 @@ func handleProxyProjectPocketBase(service managedProjectPocketBaseService) http.
 			return
 		}
 
-		if err := service.Proxy(w, r, projectName); errors.Is(err, errProjectRuntimeNotFound) {
+		if err := service.Proxy(w, r, projectName); errors.Is(err, errDatabaseNotConfigured) {
+			writeJSONError(w, http.StatusConflict, errorCodeInvalidPocketBase, err.Error())
+			return
+		} else if errors.Is(err, errProjectRuntimeNotFound) {
 			writeJSONError(w, http.StatusNotFound, errorCodePocketBaseNotFound, "PocketBase runtime not found")
 			return
 		} else if isInvalidPocketBaseRequest(err) {
@@ -173,6 +176,15 @@ func (service managedProjectPocketBaseService) Status(ctx context.Context, proje
 }
 
 func (service managedProjectPocketBaseService) Init(ctx context.Context, projectName string, request brainapi.InitProjectPocketBaseRequest, actor string) (brainapi.ProjectPocketBaseStatus, error) {
+	projectDatabaseSettingsMu.RLock()
+	defer projectDatabaseSettingsMu.RUnlock()
+	settings, err := loadProjectSettings(ctx, service.db, projectName)
+	if err != nil {
+		return brainapi.ProjectPocketBaseStatus{}, err
+	}
+	if settings.DatabaseMode == brainapi.DatabaseModeNone {
+		return brainapi.ProjectPocketBaseStatus{}, errDatabaseNotConfigured
+	}
 	if service.runtime == nil {
 		return brainapi.ProjectPocketBaseStatus{}, errors.New("PocketBase runtime is not configured")
 	}
@@ -261,6 +273,13 @@ func isRetryablePocketBaseUpsertError(err error) bool {
 }
 
 func (service managedProjectPocketBaseService) Proxy(w http.ResponseWriter, r *http.Request, projectName string) error {
+	settings, err := loadProjectSettings(r.Context(), service.db, projectName)
+	if err != nil {
+		return err
+	}
+	if settings.DatabaseMode == brainapi.DatabaseModeNone {
+		return errDatabaseNotConfigured
+	}
 	targetRequestURI := strings.TrimSpace(r.URL.Query().Get("target"))
 	if targetRequestURI == "" || !strings.HasPrefix(targetRequestURI, "/") || strings.HasPrefix(targetRequestURI, "//") {
 		return errors.New("target must be an absolute path")
@@ -296,7 +315,15 @@ func (service managedProjectPocketBaseService) Proxy(w http.ResponseWriter, r *h
 }
 
 func (service managedProjectPocketBaseService) statusForExistingProject(ctx context.Context, projectName string) (brainapi.ProjectPocketBaseStatus, error) {
+	settings, err := loadProjectSettings(ctx, service.db, projectName)
+	if err != nil {
+		return brainapi.ProjectPocketBaseStatus{}, err
+	}
+	if settings.DatabaseMode == brainapi.DatabaseModeNone {
+		return brainapi.ProjectPocketBaseStatus{ProjectName: projectName, DatabaseMode: settings.DatabaseMode}, nil
+	}
 	status := brainapi.ProjectPocketBaseStatus{
+		DatabaseMode:  settings.DatabaseMode,
 		ProjectName:   projectName,
 		ContainerName: pocketBaseContainerName(projectName),
 	}

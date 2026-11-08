@@ -133,7 +133,7 @@ func TestRemoveCommandReportsNothingToRemoveWithoutCallingDelete(t *testing.T) {
 
 	var stdout strings.Builder
 	var stderr strings.Builder
-	exitCode := runWithStore(context.Background(), []string{"rm", "demo-app", "--remove-database", "--delete-database-data"}, &stdout, &stderr, store)
+	exitCode := runWithStore(context.Background(), []string{"rm", "demo-app", "--remove-database"}, &stdout, &stderr, store)
 	if exitCode != 0 {
 		t.Fatalf("expected exit code 0, got %d with stderr %q", exitCode, stderr.String())
 	}
@@ -240,5 +240,30 @@ func TestRemoveHelpPrintsRemoveUsage(t *testing.T) {
 	}
 	if strings.Contains(output, "Commands:") {
 		t.Fatalf("expected command-specific usage, got root usage %q", output)
+	}
+}
+
+func TestRemoveCommandDeletesRetainedDataWithoutContainers(t *testing.T) {
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			json.NewEncoder(w).Encode(brainapi.ProjectRuntime{ProjectName: "demo-app", DatabaseMode: "pocketbase"})
+			return
+		}
+		if r.Method != http.MethodDelete || r.URL.Path != "/v1/projects/demo-app/runtime/app" || r.URL.Query().Get("deleteDatabaseData") != "true" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
+		}
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	store := config.NewStore(t.TempDir())
+	if err := store.SaveProfile("default", config.Profile{Host: server.URL, APIKey: "test-key"}, true); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut strings.Builder
+	exit := runWithStoreAndInput(context.Background(), []string{"rm", "demo-app", "--remove-database", "--delete-database-data"}, "demo-app\n", &out, &errOut, store)
+	if exit != 0 || !called {
+		t.Fatalf("%d %t %s", exit, called, errOut.String())
 	}
 }

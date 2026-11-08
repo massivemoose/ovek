@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/massivemoose/ovek/internal/brainapi"
 	"io"
 	"net"
 	"slices"
@@ -34,6 +35,7 @@ type dialContextFunc func(ctx context.Context, network string, address string) (
 type sleepFunc func(ctx context.Context, delay time.Duration) error
 
 type appSpec struct {
+	DatabaseMode string
 	ProjectName  string
 	DeploymentID string
 	JobID        string
@@ -78,6 +80,7 @@ func ensureProjectApp(ctx context.Context, imageRuntime Runtime, containerRuntim
 	}
 
 	spec := newAppContainerSpec(appSpec{
+		DatabaseMode: job.DatabaseMode,
 		ProjectName:  job.ProjectName,
 		DeploymentID: job.ID,
 		JobID:        job.ID,
@@ -391,7 +394,7 @@ func newAppContainerSpec(spec appSpec) appContainerSpec {
 		Metadata: metadata,
 		Config: &dockercontainer.Config{
 			Image:  spec.ImageRef,
-			Env:    appEnvironment(spec.Env),
+			Env:    appEnvironment(spec.Env, spec.DatabaseMode),
 			Labels: labels,
 		},
 		HostConfig: &dockercontainer.HostConfig{
@@ -410,8 +413,11 @@ func newAppContainerSpec(spec appSpec) appContainerSpec {
 	}
 }
 
-func appEnvironment(projectEnv []string) []string {
-	env := []string{appPortEnv, appPocketBaseURLEnv}
+func appEnvironment(projectEnv []string, mode string) []string {
+	env := []string{appPortEnv}
+	if mode != brainapi.DatabaseModeNone {
+		env = append(env, appPocketBaseURLEnv)
+	}
 	env = append(env, projectEnv...)
 	return env
 }
@@ -425,6 +431,13 @@ func validateExistingAppContainer(container dockercontainer.InspectResponse, spe
 	}
 	if container.Config.Image != spec.Config.Image {
 		return fmt.Errorf("app container %q already exists with image %q, not %q", spec.Name, container.Config.Image, spec.Config.Image)
+	}
+	if !slices.Contains(spec.Config.Env, appPocketBaseURLEnv) {
+		for _, env := range container.Config.Env {
+			if strings.HasPrefix(env, "POCKETBASE_URL=") {
+				return fmt.Errorf("app container %q has stale PocketBase environment; redeploy the app", spec.Name)
+			}
+		}
 	}
 	for _, env := range spec.Config.Env {
 		if !slices.Contains(container.Config.Env, env) {

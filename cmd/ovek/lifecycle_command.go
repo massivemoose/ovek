@@ -145,7 +145,7 @@ func (cmd *removeCommand) Run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !hasRuntimeRemovalTargets(runtimeView, removeDatabase) {
+	if !hasRuntimeRemovalTargets(runtimeView, removeDatabase) && !deleteDatabaseData {
 		output.WriteSection(cmd.stdout, "Nothing To Remove")
 		output.WriteKeyValues(cmd.stdout, [][2]string{
 			{"Project", projectName},

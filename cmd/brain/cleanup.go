@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/massivemoose/ovek/internal/brainapi"
 	"log"
 	"net/http"
 	"os"
@@ -70,6 +71,12 @@ func newManagedProjectCleaner(db *sql.DB, runtime projectCleanupRuntime, dataDir
 }
 
 func (cleaner managedProjectCleaner) Cleanup(ctx context.Context, projectName string) error {
+	projectDatabaseSettingsMu.RLock()
+	defer projectDatabaseSettingsMu.RUnlock()
+	settings, err := loadProjectSettings(ctx, cleaner.db, projectName)
+	if err != nil {
+		return err
+	}
 	exists, err := projectExists(cleaner.db, projectName)
 	if err != nil {
 		return err
@@ -114,10 +121,12 @@ func (cleaner managedProjectCleaner) Cleanup(ctx context.Context, projectName st
 		return fmt.Errorf("remove workflow containers: %w", err)
 	}
 
-	if err := retryRuntimeTeardown(ctx, "remove PocketBase for project "+projectName, func(ctx context.Context) error {
-		return cleaner.runtime.RemoveProjectPocketBase(ctx, projectName)
-	}); err != nil {
-		return fmt.Errorf("remove PocketBase: %w", err)
+	if settings.DatabaseMode != brainapi.DatabaseModeNone {
+		if err := retryRuntimeTeardown(ctx, "remove PocketBase for project "+projectName, func(ctx context.Context) error {
+			return cleaner.runtime.RemoveProjectPocketBase(ctx, projectName)
+		}); err != nil {
+			return fmt.Errorf("remove PocketBase: %w", err)
+		}
 	}
 	if err := retryRuntimeTeardown(ctx, "remove network for project "+projectName, func(ctx context.Context) error {
 		return cleaner.runtime.RemoveProjectNetwork(ctx, projectName)
@@ -142,6 +151,12 @@ func (cleaner managedProjectCleaner) Cleanup(ctx context.Context, projectName st
 }
 
 func (cleaner managedProjectCleaner) RemoveRuntime(ctx context.Context, projectName string, options projectRuntimeRemovalOptions) error {
+	projectDatabaseSettingsMu.RLock()
+	defer projectDatabaseSettingsMu.RUnlock()
+	settings, err := loadProjectSettings(ctx, cleaner.db, projectName)
+	if err != nil {
+		return err
+	}
 	if options.DeleteDatabaseData && !options.RemoveDatabase {
 		return errors.New("delete database data requires database removal")
 	}
@@ -176,14 +191,19 @@ func (cleaner managedProjectCleaner) RemoveRuntime(ctx context.Context, projectN
 	if !options.RemoveDatabase {
 		return nil
 	}
-	if err := retryRuntimeTeardown(ctx, "remove database for project "+projectName, func(ctx context.Context) error {
-		return cleaner.runtime.RemoveProjectPocketBase(ctx, projectName)
-	}); err != nil {
-		return fmt.Errorf("remove database: %w", err)
-	}
-	if options.DeleteDatabaseData {
-		if err := os.RemoveAll(pocketBaseDataDir(cleaner.projectsHostDataDir, projectName)); err != nil {
-			return fmt.Errorf("delete database data: %w", err)
+	if settings.DatabaseMode != brainapi.DatabaseModeNone {
+		if err := retryRuntimeTeardown(ctx, "remove database for project "+projectName, func(ctx context.Context) error {
+			return cleaner.runtime.RemoveProjectPocketBase(ctx, projectName)
+		}); err != nil {
+			return fmt.Errorf("remove database: %w", err)
+		}
+		if options.DeleteDatabaseData {
+			if err := os.RemoveAll(pocketBaseDataDir(cleaner.projectsHostDataDir, projectName)); err != nil {
+				return fmt.Errorf("delete database data: %w", err)
+			}
+			if _, err := cleaner.db.ExecContext(ctx, "DELETE FROM project_pocketbase_credentials WHERE project_name=?", projectName); err != nil {
+				return err
+			}
 		}
 	}
 	if err := retryRuntimeTeardown(ctx, "remove network for project "+projectName, func(ctx context.Context) error {
