@@ -1,0 +1,6 @@
+FROM docker.io/library/debian:bookworm-slim
+ARG PROBE_VERSION=initial
+ENV PROBE_VERSION=${PROBE_VERSION}
+COPY project-data-probe /probe
+USER 65532:65532
+CMD ["/probe"]

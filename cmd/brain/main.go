@@ -131,6 +131,7 @@ func runBrain(ctx context.Context) (resultErr error) {
 	var workflowScheduler *workflowScheduler
 
 	workflowProcessor := newManagedWorkflowProcessor(db, runtime, cfg.DataDir, cfg.ProjectsHostDataDir, cfg.PocketBaseImage, projectConfigStore, cfg.WorkflowRunTimeout)
+	workflowProcessor.hostDataDir = cfg.HostDataDir
 	workflowManager := newWorkflowManager(db, workflowProcessor)
 	defer func() {
 		cancelClaims()

@@ -23,6 +23,7 @@ type managedWorkflowProcessor struct {
 	db                  *sql.DB
 	runtime             workflowExecutionRuntime
 	dataDir             string
+	hostDataDir         string
 	projectsHostDataDir string
 	pocketBaseImage     string
 	configStore         projectConfigStore
@@ -50,6 +51,7 @@ func newManagedWorkflowProcessor(db *sql.DB, runtime workflowExecutionRuntime, d
 		db:                  db,
 		runtime:             runtime,
 		dataDir:             dataDir,
+		hostDataDir:         dataDir,
 		projectsHostDataDir: projectsHostDataDir,
 		pocketBaseImage:     pocketBaseImage,
 		configStore:         configStore,
@@ -117,6 +119,9 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 	if imageRef == "" {
 		imageRef = run.SourceImageRef
 	}
+	if processor.hostDataDir != "" {
+		payloadHostPath = workflowPayloadPath(processor.hostDataDir, run.ID)
+	}
 	containerID, err := processor.runtime.CreateWorkflowContainer(ctx, run, imageRef, runtimeConfig.Env, payloadHostPath)
 	if err != nil {
 		return result, fmt.Errorf("create workflow container: %w", err)
@@ -176,14 +181,66 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 	return result, nil
 }
 
-func writeWorkflowPayloadFile(dataDir string, run workflowRun) (string, error) {
-	payloadPath := workflowPayloadPath(dataDir, run.ID)
-	if err := os.MkdirAll(filepath.Dir(payloadPath), 0o755); err != nil {
-		return "", fmt.Errorf("create workflow payload directory: %w", err)
+func writeWorkflowPayloadFile(dataDir string, run workflowRun) (path string, err error) {
+	if run.ID == "" || len(run.ID) > 128 {
+		return "", errors.New("invalid workflow run ID")
 	}
-	payload := normalizeWorkflowRunPayload(run.Payload)
-	if err := os.WriteFile(payloadPath, payload, 0o600); err != nil {
-		return "", fmt.Errorf("write workflow payload file: %w", err)
+	for _, r := range run.ID {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return "", errors.New("invalid workflow run ID")
+		}
 	}
-	return payloadPath, nil
+	if err := os.MkdirAll(dataDir, 0755); err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	if err := root.Mkdir(workflowPayloadsDirName, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	info, err := root.Lstat(workflowPayloadsDirName)
+	if err != nil {
+		return "", err
+	}
+	if !trustedProjectDirectory(info) {
+		return "", errors.New("workflow payload directory must be owned by Brain and cannot be a symlink")
+	}
+	directory, err := root.Open(workflowPayloadsDirName)
+	if err != nil {
+		return "", err
+	}
+	if err := directory.Chmod(0700); err != nil {
+		directory.Close()
+		return "", err
+	}
+	directory.Close()
+	relative := filepath.Join(workflowPayloadsDirName, run.ID+".json")
+	file, err := root.OpenFile(relative, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return "", fmt.Errorf("create private workflow payload: %w", err)
+	}
+	defer func() {
+		file.Close()
+		if err != nil {
+			_ = root.Remove(relative)
+		}
+	}()
+	if _, err = file.Write(normalizeWorkflowRunPayload(run.Payload)); err != nil {
+		return "", err
+	}
+	if os.Geteuid() == 0 {
+		if err = file.Chown(0, projectDataGID); err != nil {
+			return "", err
+		}
+	}
+	if err = file.Chmod(0440); err != nil {
+		return "", err
+	}
+	if err = file.Close(); err != nil {
+		return "", err
+	}
+	return workflowPayloadPath(dataDir, run.ID), nil
 }

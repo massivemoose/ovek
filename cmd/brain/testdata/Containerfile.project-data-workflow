@@ -1,0 +1,4 @@
+FROM docker.io/library/debian:bookworm-slim
+COPY project-data-probe /probe
+USER 65532:65532
+CMD ["/probe", "workflow"]

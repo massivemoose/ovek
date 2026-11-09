@@ -28,6 +28,7 @@ type config struct {
 	AuthMode                 string
 	BrainAPIKey              string
 	DataDir                  string
+	HostDataDir              string
 	RuntimeEngine            string
 	RuntimeHost              string
 	BuildKitHost             string
@@ -109,11 +110,21 @@ func loadConfig() (config, error) {
 		registryInsecure = parsedRegistryInsecure
 	}
 
-	projectsHostDataDir := strings.TrimSpace(os.Getenv("PROJECTS_HOST_DATA_DIR"))
+	projectsHostDataDir := os.Getenv("PROJECTS_HOST_DATA_DIR")
 	if projectsHostDataDir == "" {
 		projectsHostDataDir = defaultProjectsHostDataDir
 	}
 
+	hostDataDir := os.Getenv("OVEK_HOST_DATA_DIR")
+	if hostDataDir == "" {
+		hostDataDir = defaultDataDir
+	}
+	if err := validateStorageRoot(hostDataDir); err != nil {
+		return config{}, err
+	}
+	if err := validateStorageRoot(projectsHostDataDir); err != nil {
+		return config{}, err
+	}
 	pocketBaseImage := strings.TrimSpace(os.Getenv("POCKETBASE_IMAGE"))
 	if pocketBaseImage == "" {
 		pocketBaseImage = defaultPocketBaseImage
@@ -196,6 +207,7 @@ func loadConfig() (config, error) {
 		RailpackFrontendImage:    railpackFrontendImage,
 		RegistryInsecure:         registryInsecure,
 		ProjectsHostDataDir:      projectsHostDataDir,
+		HostDataDir:              hostDataDir,
 		PocketBaseImage:          pocketBaseImage,
 		TraefikDynamicConfigDir:  traefikDynamicConfigDir,
 		AppBrainURL:              appBrainURL,

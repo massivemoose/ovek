@@ -10,7 +10,6 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	dockercontainer "github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
-	dockermount "github.com/docker/docker/api/types/mount"
 	dockernetwork "github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/pkg/stdcopy"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -42,7 +41,7 @@ func workflowContainerEnv(run workflowRun, env []string) []string {
 	return append(builtins, env...)
 }
 
-func newWorkflowContainerSpec(run workflowRun, imageRef string, network projectNetwork, env []string, payloadHostPath string) workflowContainerSpec {
+func newWorkflowContainerSpec(run workflowRun, imageRef string, network projectNetwork, env []string, payloadHostPath string, dataHostPath string) workflowContainerSpec {
 	networkName := network.Name
 	labels := managedLabels(managedResourceMetadata{
 		ProjectName:   run.ProjectName,
@@ -53,18 +52,14 @@ func newWorkflowContainerSpec(run workflowRun, imageRef string, network projectN
 
 	hostConfig := &dockercontainer.HostConfig{
 		NetworkMode: dockercontainer.NetworkMode(networkName),
+		Binds:       []string{dataHostPath + ":" + projectDataContainerPath + ":rw,z"},
 		RestartPolicy: dockercontainer.RestartPolicy{
 			Name: dockercontainer.RestartPolicyDisabled,
 		},
 	}
 	payloadHostPath = strings.TrimSpace(payloadHostPath)
 	if payloadHostPath != "" {
-		hostConfig.Mounts = append(hostConfig.Mounts, dockermount.Mount{
-			Type:     dockermount.TypeBind,
-			Source:   payloadHostPath,
-			Target:   workflowPayloadContainerPath,
-			ReadOnly: true,
-		})
+		hostConfig.Binds = append(hostConfig.Binds, payloadHostPath+":"+workflowPayloadContainerPath+":ro,Z")
 	}
 
 	return workflowContainerSpec{
@@ -96,7 +91,11 @@ func (runtime *dockerRuntime) CreateWorkflowContainer(ctx context.Context, run w
 	if imageRef == "" {
 		imageRef = run.SourceImageRef
 	}
-	spec := newWorkflowContainerSpec(run, imageRef, network, env, payloadHostPath)
+	dataPath, err := runtime.prepareProjectData(ctx, run.ProjectName)
+	if err != nil {
+		return "", fmt.Errorf("prepare workflow project data: %w", err)
+	}
+	spec := newWorkflowContainerSpec(run, imageRef, network, env, payloadHostPath, dataPath)
 
 	createResponse, err := runtime.client.ContainerCreate(
 		ctx,

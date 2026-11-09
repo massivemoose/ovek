@@ -309,3 +309,23 @@ func TestLoadConfigRejectsInvalidRuntimeEngine(t *testing.T) {
 		t.Fatal("expected invalid RUNTIME_ENGINE to fail")
 	}
 }
+
+func TestLoadConfigStorageHostPaths(t *testing.T) {
+	t.Setenv("OVEK_AUTH_MODE", "dev")
+	t.Setenv("BRAIN_API_KEY", "test")
+	t.Setenv("OVEK_HOST_DATA_DIR", "/non-default/state")
+	t.Setenv("PROJECTS_HOST_DATA_DIR", "/non-default/projects")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HostDataDir != "/non-default/state" || cfg.ProjectsHostDataDir != "/non-default/projects" {
+		t.Fatalf("%#v", cfg)
+	}
+	for _, bad := range []string{"relative", "/", "/a/../b", "/a:b", "/a\n"} {
+		t.Setenv("OVEK_HOST_DATA_DIR", bad)
+		if _, err := loadConfig(); err == nil {
+			t.Fatalf("accepted unsafe host root %q", bad)
+		}
+	}
+}

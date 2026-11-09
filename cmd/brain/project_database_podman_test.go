@@ -41,6 +41,10 @@ func TestProjectDatabasePodmanAcceptance(t *testing.T) {
 	}
 	defer runtime.Close()
 	runtime.puller = cachedAcceptancePuller{runtime}
+	runtime.projectsHostDataDir = filepath.Join(root, "projects")
+	if err := os.MkdirAll(runtime.projectsHostDataDir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	db, err := openBrainDB(filepath.Join(root, "state"))
 	if err != nil {
 		t.Fatal(err)

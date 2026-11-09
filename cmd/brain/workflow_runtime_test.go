@@ -18,7 +18,7 @@ func TestNewWorkflowContainerSpec(t *testing.T) {
 		ProjectName:  "demo-app",
 		WorkflowName: "digest",
 	}
-	spec := newWorkflowContainerSpec(run, "sha256:image-id", projectNetwork{Name: "demo-app-net"}, []string{"PUBLIC_SITE_URL=https://example.com"}, "/tmp/payload.json")
+	spec := newWorkflowContainerSpec(run, "sha256:image-id", projectNetwork{Name: "demo-app-net"}, []string{"PUBLIC_SITE_URL=https://example.com"}, "/tmp/payload.json", "/test/projects/demo-app/data")
 
 	if spec.Name != "ovek-demo-app-wf-run-123" {
 		t.Fatalf("expected workflow container name, got %q", spec.Name)
@@ -29,6 +29,7 @@ func TestNewWorkflowContainerSpec(t *testing.T) {
 	wantEnv := []string{
 		appPortEnv,
 		appPocketBaseURLEnv,
+		projectDataEnv,
 		"OVEK_PROJECT=demo-app",
 		"OVEK_WORKFLOW=digest",
 		"OVEK_WORKFLOW_RUN_ID=run-123",
@@ -57,11 +58,8 @@ func TestNewWorkflowContainerSpec(t *testing.T) {
 	if endpoint := spec.NetworkingConfig.EndpointsConfig["demo-app-net"]; endpoint == nil {
 		t.Fatal("expected project network endpoint")
 	}
-	if len(spec.HostConfig.Mounts) != 1 {
-		t.Fatalf("expected payload file mount, got %#v", spec.HostConfig.Mounts)
-	}
-	if spec.HostConfig.Mounts[0].Source != "/tmp/payload.json" || spec.HostConfig.Mounts[0].Target != workflowPayloadContainerPath || !spec.HostConfig.Mounts[0].ReadOnly {
-		t.Fatalf("expected readonly payload file mount, got %#v", spec.HostConfig.Mounts[0])
+	if !reflect.DeepEqual(spec.HostConfig.Binds, []string{"/test/projects/demo-app/data:" + projectDataContainerPath + ":rw,z", "/tmp/payload.json:" + workflowPayloadContainerPath + ":ro,Z"}) {
+		t.Fatalf("incorrect shared data/private payload binds: %#v", spec.HostConfig.Binds)
 	}
 }
 
@@ -137,7 +135,7 @@ func TestWorkflowContainerNameStaysShortForMaxLengthNames(t *testing.T) {
 		ProjectName:  projectName,
 		WorkflowName: workflowName,
 	}
-	spec := newWorkflowContainerSpec(run, "sha256:image-id", projectNetwork{Name: projectName + "-net"}, nil, "")
+	spec := newWorkflowContainerSpec(run, "sha256:image-id", projectNetwork{Name: projectName + "-net"}, nil, "", "/test/projects/"+projectName+"/data")
 	if spec.Config.Labels[workflowLabelKey] != workflowName {
 		t.Fatalf("expected full workflow name in labels, got %q", spec.Config.Labels[workflowLabelKey])
 	}

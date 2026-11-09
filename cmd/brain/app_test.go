@@ -14,6 +14,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	dockercontainer "github.com/docker/docker/api/types/container"
+	dockermount "github.com/docker/docker/api/types/mount"
 	dockernetwork "github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/pkg/stdcopy"
 )
@@ -39,8 +40,8 @@ func TestNewAppContainerSpec(t *testing.T) {
 	if spec.Config.Image != "ovek-demo-app:dep-123" {
 		t.Fatalf("expected image %q, got %q", "ovek-demo-app:dep-123", spec.Config.Image)
 	}
-	if !reflect.DeepEqual(spec.Config.Env, []string{appPortEnv, appPocketBaseURLEnv}) {
-		t.Fatalf("expected env %#v, got %#v", []string{appPortEnv, appPocketBaseURLEnv}, spec.Config.Env)
+	if !reflect.DeepEqual(spec.Config.Env, []string{appPortEnv, appPocketBaseURLEnv, projectDataEnv}) {
+		t.Fatalf("expected env %#v, got %#v", []string{appPortEnv, appPocketBaseURLEnv, projectDataEnv}, spec.Config.Env)
 	}
 
 	wantLabels := map[string]string{
@@ -83,6 +84,7 @@ func TestNewAppContainerSpecIncludesProjectEnvironmentAfterBuiltins(t *testing.T
 	wantEnv := []string{
 		appPortEnv,
 		appPocketBaseURLEnv,
+		projectDataEnv,
 		"PB_SUPERUSER_EMAIL=admin@example.com",
 		"PB_SUPERUSER_PASSWORD=secret-pass",
 	}
@@ -197,6 +199,7 @@ func TestDockerRuntimeEnsureProjectAppReusesRunningManagedContainer(t *testing.T
 			},
 		},
 		containerInspectResponse: dockercontainer.InspectResponse{
+			Mounts: []dockercontainer.MountPoint{{Type: dockermount.TypeBind, Source: "/test/projects/demo-app/data", Destination: projectDataContainerPath, RW: true}},
 			ContainerJSONBase: &dockercontainer.ContainerJSONBase{
 				ID: "container-123",
 				State: &dockercontainer.State{
@@ -205,7 +208,7 @@ func TestDockerRuntimeEnsureProjectAppReusesRunningManagedContainer(t *testing.T
 			},
 			Config: &dockercontainer.Config{
 				Image: "ovek-demo-app:dep-123",
-				Env:   []string{appPortEnv, appPocketBaseURLEnv},
+				Env:   []string{appPortEnv, appPocketBaseURLEnv, projectDataEnv},
 				Labels: map[string]string{
 					managedLabelKey:    managedLabelValue,
 					projectLabelKey:    "demo-app",
@@ -261,6 +264,7 @@ func TestDockerRuntimeEnsureProjectAppConnectsStoppedContainerToEdgeNetworkAndSt
 			},
 		},
 		containerInspectResponse: dockercontainer.InspectResponse{
+			Mounts: []dockercontainer.MountPoint{{Type: dockermount.TypeBind, Source: "/test/projects/demo-app/data", Destination: projectDataContainerPath, RW: true}},
 			ContainerJSONBase: &dockercontainer.ContainerJSONBase{
 				ID: "container-123",
 				State: &dockercontainer.State{
@@ -269,7 +273,7 @@ func TestDockerRuntimeEnsureProjectAppConnectsStoppedContainerToEdgeNetworkAndSt
 			},
 			Config: &dockercontainer.Config{
 				Image: "ovek-demo-app:dep-123",
-				Env:   []string{appPortEnv, appPocketBaseURLEnv},
+				Env:   []string{appPortEnv, appPocketBaseURLEnv, projectDataEnv},
 				Labels: map[string]string{
 					managedLabelKey:    managedLabelValue,
 					projectLabelKey:    "demo-app",
@@ -360,7 +364,7 @@ func TestDockerRuntimeEnsureProjectAppRejectsUnmanagedContainer(t *testing.T) {
 			},
 			Config: &dockercontainer.Config{
 				Image:  "ovek-demo-app:dep-123",
-				Env:    []string{appPortEnv, appPocketBaseURLEnv},
+				Env:    []string{appPortEnv, appPocketBaseURLEnv, projectDataEnv},
 				Labels: map[string]string{},
 			},
 			NetworkSettings: &dockercontainer.NetworkSettings{

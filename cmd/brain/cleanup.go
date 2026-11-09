@@ -198,7 +198,7 @@ func (cleaner managedProjectCleaner) RemoveRuntime(ctx context.Context, projectN
 			return fmt.Errorf("remove database: %w", err)
 		}
 		if options.DeleteDatabaseData {
-			if err := os.RemoveAll(pocketBaseDataDir(cleaner.projectsHostDataDir, projectName)); err != nil {
+			if err := removePocketBaseDataDir(cleaner.projectsHostDataDir, projectName); err != nil {
 				return fmt.Errorf("delete database data: %w", err)
 			}
 			if _, err := cleaner.db.ExecContext(ctx, "DELETE FROM project_pocketbase_credentials WHERE project_name=?", projectName); err != nil {

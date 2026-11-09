@@ -7,6 +7,7 @@ import (
 	"github.com/massivemoose/ovek/internal/brainapi"
 	"io"
 	"net"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,7 @@ type dialContextFunc func(ctx context.Context, network string, address string) (
 type sleepFunc func(ctx context.Context, delay time.Duration) error
 
 type appSpec struct {
+	DataHostPath string
 	DatabaseMode string
 	ProjectName  string
 	DeploymentID string
@@ -79,7 +81,12 @@ func ensureProjectApp(ctx context.Context, imageRuntime Runtime, containerRuntim
 		return "", fmt.Errorf("ensure project network: %w", err)
 	}
 
+	dataPath, err := containerRuntime.prepareProjectData(ctx, job.ProjectName)
+	if err != nil {
+		return "", fmt.Errorf("prepare project data: %w", err)
+	}
 	spec := newAppContainerSpec(appSpec{
+		DataHostPath: dataPath,
 		DatabaseMode: job.DatabaseMode,
 		ProjectName:  job.ProjectName,
 		DeploymentID: job.ID,
@@ -250,6 +257,13 @@ func (runtime *dockerRuntime) StartProjectApp(ctx context.Context, deployment de
 	if err := validateManagedProjectAppContainer(deployment, container); err != nil {
 		return err
 	}
+	dataPath, err := runtime.prepareProjectData(ctx, deployment.ProjectName)
+	if err != nil {
+		return err
+	}
+	if err := validateProjectDataMount(container, dataPath); err != nil {
+		return err
+	}
 	if container.State != nil && container.State.Running {
 		return nil
 	}
@@ -380,6 +394,9 @@ func (runtime *dockerRuntime) ListProjectApps(ctx context.Context, projectName s
 }
 
 func newAppContainerSpec(spec appSpec) appContainerSpec {
+	if spec.DataHostPath == "" {
+		spec.DataHostPath = filepath.Join(defaultProjectsHostDataDir, spec.ProjectName, "data")
+	}
 	metadata := managedResourceMetadata{
 		ProjectName:  spec.ProjectName,
 		Role:         resourceRoleApp,
@@ -399,6 +416,7 @@ func newAppContainerSpec(spec appSpec) appContainerSpec {
 		},
 		HostConfig: &dockercontainer.HostConfig{
 			NetworkMode: dockercontainer.NetworkMode(spec.Network.Name),
+			Binds:       []string{spec.DataHostPath + ":" + projectDataContainerPath + ":rw,z"},
 			RestartPolicy: dockercontainer.RestartPolicy{
 				Name: dockercontainer.RestartPolicyUnlessStopped,
 			},
@@ -418,6 +436,7 @@ func appEnvironment(projectEnv []string, mode string) []string {
 	if mode != brainapi.DatabaseModeNone {
 		env = append(env, appPocketBaseURLEnv)
 	}
+	env = append(env, projectDataEnv)
 	env = append(env, projectEnv...)
 	return env
 }
@@ -431,6 +450,10 @@ func validateExistingAppContainer(container dockercontainer.InspectResponse, spe
 	}
 	if container.Config.Image != spec.Config.Image {
 		return fmt.Errorf("app container %q already exists with image %q, not %q", spec.Name, container.Config.Image, spec.Config.Image)
+	}
+	source := strings.SplitN(spec.HostConfig.Binds[0], ":", 2)[0]
+	if err := validateProjectDataMount(container, source); err != nil {
+		return err
 	}
 	if !slices.Contains(spec.Config.Env, appPocketBaseURLEnv) {
 		for _, env := range container.Config.Env {

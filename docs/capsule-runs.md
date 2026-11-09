@@ -136,3 +136,5 @@ Open a database tunnel for dashboard/API inspection:
 Success: the tunnel stays open and forwards to the managed PocketBase sidecar.
 
 For apps that do not use managed PocketBase, select `databaseMode=none` before deploying. See [project database settings](project-settings.md) for the CLI/API contract and safe mode changes.
+
+Apps and workflows share retained project storage at `$OVEK_PROJECT_DATA_DIR`; see [shared project data](project-data.md) for the UID/GID, mount, payload and upgrade contracts.

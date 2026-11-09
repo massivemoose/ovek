@@ -40,6 +40,7 @@ services:
       - REGISTRY_API_BASE_URL=${REGISTRY_API_BASE_URL:-http://registry:5000}
       - REGISTRY_INSECURE=true
       - PROJECTS_HOST_DATA_DIR=${PWD}/brain_data/projects
+      - OVEK_HOST_DATA_DIR=${PWD}/brain_data
       - POCKETBASE_IMAGE=${POCKETBASE_IMAGE:-ghcr.io/massivemoose/ovek-pocketbase:v0.38.1}
       - TRAEFIK_DYNAMIC_CONFIG_DIR=/var/lib/ovek/traefik/dynamic
     depends_on:

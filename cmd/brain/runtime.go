@@ -73,10 +73,12 @@ type dockerClient interface {
 }
 
 type dockerRuntime struct {
-	client      dockerClient
-	dialContext dialContextFunc
-	sleep       sleepFunc
-	hostname    func() (string, error)
+	projectsHostDataDir  string
+	projectDataDirectory func(string) (string, error)
+	client               dockerClient
+	dialContext          dialContextFunc
+	sleep                sleepFunc
+	hostname             func() (string, error)
 }
 
 func (runtime *dockerRuntime) Close() error {
@@ -116,7 +118,12 @@ type podmanServiceImagePuller struct {
 func newRuntimeFromConfig(cfg config, registryCredentials registryCredentialResolver) (Runtime, error) {
 	switch cfg.RuntimeEngine {
 	case runtimeEnginePodman:
-		return newPodmanRuntime(cfg.RuntimeHost, cfg.RegistryInsecure, registryCredentials)
+		runtime, err := newPodmanRuntime(cfg.RuntimeHost, cfg.RegistryInsecure, registryCredentials)
+		if err != nil {
+			return nil, err
+		}
+		runtime.projectsHostDataDir = cfg.ProjectsHostDataDir
+		return runtime, nil
 	default:
 		return nil, fmt.Errorf("unsupported runtime engine %q", cfg.RuntimeEngine)
 	}
@@ -134,10 +141,11 @@ func newPodmanRuntime(runtimeHost string, registryInsecure bool, registryCredent
 
 	return &podmanRuntime{
 		dockerRuntime: &dockerRuntime{
-			client:      client,
-			dialContext: (&net.Dialer{Timeout: appReadinessDialTime}).DialContext,
-			sleep:       sleepWithContext,
-			hostname:    os.Hostname,
+			projectsHostDataDir: defaultProjectsHostDataDir,
+			client:              client,
+			dialContext:         (&net.Dialer{Timeout: appReadinessDialTime}).DialContext,
+			sleep:               sleepWithContext,
+			hostname:            os.Hostname,
 		},
 		puller:              puller,
 		registryInsecure:    registryInsecure,
@@ -166,15 +174,6 @@ func newDockerCompatClient(runtimeHost string) (*dockerclient.Client, error) {
 		return nil, err
 	}
 	return client, nil
-}
-
-func newDockerRuntime(client dockerClient) *dockerRuntime {
-	return &dockerRuntime{
-		client:      client,
-		dialContext: (&net.Dialer{Timeout: appReadinessDialTime}).DialContext,
-		sleep:       sleepWithContext,
-		hostname:    os.Hostname,
-	}
 }
 
 func (runtime *dockerRuntime) PullImage(ctx context.Context, imageRef string) error {
