@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/massivemoose/ovek/internal/brainapi"
 	"net/http"
 	"strings"
 
@@ -83,6 +84,14 @@ func handleUpsertWorkflowDefinition(db *sql.DB, imageResolver workflowImageResol
 			return
 		}
 
+		var executionArgs brainapi.WorkflowArgs
+		if request.Args != nil {
+			executionArgs = *request.Args
+		}
+		if err := brainapi.ValidateWorkflowExecution(request.Command, executionArgs); err != nil {
+			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, err.Error())
+			return
+		}
 		imageRef, err := normalizeCapsuleRef(request.ImageRef)
 		if errors.Is(err, errCapsuleRefRequired) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeCapsuleRefRequired, "imageRef is required")
@@ -123,6 +132,7 @@ func handleUpsertWorkflowDefinition(db *sql.DB, imageResolver workflowImageResol
 		}
 
 		workflow, err := upsertWorkflowDefinition(r.Context(), db, workflowDefinition{
+			Command: request.Command, Args: executionArgs,
 			ProjectName:        projectName,
 			Name:               workflowName,
 			SourceImageRef:     imageMetadata.SourceImageRef,

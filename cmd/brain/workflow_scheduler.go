@@ -107,7 +107,7 @@ func workflowScheduleKey(projectName string, workflowName string) string {
 func listScheduledWorkflowDefinitions(ctx context.Context, db *sql.DB) ([]workflowDefinition, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at
+		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json
 		 FROM workflows
 		 WHERE deleted_at IS NULL
 		   AND enabled = 1

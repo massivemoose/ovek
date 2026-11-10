@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/massivemoose/ovek/internal/brainapi"
 	"io"
 	"strings"
 
@@ -62,12 +63,18 @@ func newWorkflowContainerSpec(run workflowRun, imageRef string, network projectN
 		hostConfig.Binds = append(hostConfig.Binds, payloadHostPath+":"+workflowPayloadContainerPath+":ro,Z")
 	}
 
+	var entrypoint []string
+	if run.Command != nil {
+		entrypoint = []string{*run.Command}
+	}
 	return workflowContainerSpec{
 		Name: workflowContainerName(run.ProjectName, run.WorkflowName, run.ID),
 		Config: &dockercontainer.Config{
-			Image:  imageRef,
-			Env:    workflowContainerEnv(run, env),
-			Labels: labels,
+			Image:      imageRef,
+			Entrypoint: entrypoint,
+			Cmd:        []string(run.Args),
+			Env:        workflowContainerEnv(run, env),
+			Labels:     labels,
 		},
 		HostConfig: hostConfig,
 		NetworkingConfig: &dockernetwork.NetworkingConfig{
@@ -79,6 +86,9 @@ func newWorkflowContainerSpec(run workflowRun, imageRef string, network projectN
 }
 
 func (runtime *dockerRuntime) CreateWorkflowContainer(ctx context.Context, run workflowRun, imageRef string, env []string, payloadHostPath string) (string, error) {
+	if err := brainapi.ValidateWorkflowExecution(run.Command, run.Args); err != nil {
+		return "", err
+	}
 	network, err := runtime.EnsureProjectNetwork(ctx, run.ProjectName)
 	if err != nil {
 		return "", fmt.Errorf("ensure project network: %w", err)
@@ -97,6 +107,9 @@ func (runtime *dockerRuntime) CreateWorkflowContainer(ctx context.Context, run w
 	}
 	spec := newWorkflowContainerSpec(run, imageRef, network, env, payloadHostPath, dataPath)
 
+	if err := runtime.resolveWorkflowExecution(ctx, run, spec.Config); err != nil {
+		return "", err
+	}
 	createResponse, err := runtime.client.ContainerCreate(
 		ctx,
 		spec.Config,
@@ -221,4 +234,29 @@ func (runtime *dockerRuntime) ListWorkflowContainers(ctx context.Context) ([]wor
 		result = append(result, workflowContainerRuntime{ID: container.ID, Labels: container.Config.Labels, Running: container.State.Running})
 	}
 	return result, nil
+}
+
+func (runtime *dockerRuntime) resolveWorkflowExecution(ctx context.Context, run workflowRun, config *dockercontainer.Config) error {
+	if run.Command == nil && run.Args == nil {
+		return nil
+	}
+	image, err := runtime.client.ImageInspect(ctx, config.Image)
+	if err != nil {
+		return fmt.Errorf("inspect workflow execution defaults: %w", err)
+	}
+	if image.Config == nil {
+		return errors.New("workflow image has no execution config")
+	}
+	config.Entrypoint = append([]string(nil), image.Config.Entrypoint...)
+	config.Cmd = append([]string(nil), image.Config.Cmd...)
+	if run.Command != nil {
+		config.Entrypoint = []string{*run.Command}
+	}
+	if run.Args != nil {
+		config.Cmd = append([]string{}, run.Args...)
+	}
+	if len(config.Entrypoint) == 0 && len(config.Cmd) == 0 {
+		return errors.New("workflow execution override leaves no executable; set command before clearing args")
+	}
+	return nil
 }

@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/massivemoose/chomp"
 	"github.com/massivemoose/ovek/internal/brainapi"
@@ -61,7 +63,7 @@ func (cmd *workflowCommand) Run(ctx context.Context, args []string) error {
 }
 
 func (cmd *workflowCommand) Usage(w io.Writer) {
-	_, _ = fmt.Fprintf(w, "Usage:\n  ovek workflow set <project> <name> --image <capsule-ref> [--schedule '<cron>']\n  ovek workflow run <project> <name>\n  ovek workflow list <project>\n  ovek workflow status <project> [<name>]\n  ovek workflow logs <project> <run-id> [--follow|--no-follow]\n  ovek workflow token create <project> <workflow> --label <label>\n  ovek workflow token list <project> <workflow>\n  ovek workflow token rm <project> <workflow> <token-id>\n  ovek workflow rm <project> <name>\n")
+	_, _ = fmt.Fprintf(w, "Usage:\n  ovek workflow set <project> <name> --image <capsule-ref> [--schedule '<cron>'] [--command <executable>] [--args-json '<JSON array>']\n  ovek workflow run <project> <name>\n  ovek workflow list <project>\n  ovek workflow status <project> [<name>]\n  ovek workflow logs <project> <run-id> [--follow|--no-follow]\n  ovek workflow token create <project> <workflow> --label <label>\n  ovek workflow token list <project> <workflow>\n  ovek workflow token rm <project> <workflow> <token-id>\n  ovek workflow rm <project> <name>\n")
 }
 
 func (cmd *workflowCommand) runSet(ctx context.Context, brainClient *client.Client, args []string) error {
@@ -70,11 +72,12 @@ func (cmd *workflowCommand) runSet(ctx context.Context, brainClient *client.Clie
 		return err
 	}
 
+	request := brainapi.UpsertWorkflowRequest{ImageRef: setArgs.imageRef, Schedule: setArgs.schedule, Command: setArgs.command}
+	if setArgs.args != nil {
+		request.Args = &setArgs.args
+	}
 	workflow, err := runReauthMutation(ctx, brainClient, cmd.prompts, func() (brainapi.Workflow, error) {
-		return brainClient.UpsertWorkflow(ctx, setArgs.projectName, setArgs.workflowName, brainapi.UpsertWorkflowRequest{
-			ImageRef: setArgs.imageRef,
-			Schedule: setArgs.schedule,
-		})
+		return brainClient.UpsertWorkflow(ctx, setArgs.projectName, setArgs.workflowName, request)
 	})
 	if err != nil {
 		return err
@@ -82,6 +85,7 @@ func (cmd *workflowCommand) runSet(ctx context.Context, brainClient *client.Clie
 
 	output.WriteSection(cmd.stdout, "Workflow")
 	output.WriteKeyValues(cmd.stdout, workflowDefinitionPairs(workflow))
+	output.WriteKeyValues(cmd.stdout, workflowExecutionPairs(workflow.Command, workflow.Args))
 	return nil
 }
 
@@ -90,18 +94,41 @@ type workflowSetArgs struct {
 	workflowName string
 	imageRef     string
 	schedule     string
+	command      *string
+	args         brainapi.WorkflowArgs
 }
 
 func parseWorkflowSetArgs(args []string) (workflowSetArgs, error) {
 	parsed, err := ovekCommand("workflow", "set").
 		String("image", chomp.Required()).
 		String("schedule").
+		String("command").
+		String("args-json").
 		Positionals(2, 2, "project", "name").
 		Parse(args)
 	if err != nil {
 		return workflowSetArgs{}, normalizeChompError(err)
 	}
+	var commandOverride *string
+	if parsed.IsSet("command") {
+		value := parsed.String("command")
+		commandOverride = &value
+	}
+	var executionArgs brainapi.WorkflowArgs
+	if parsed.IsSet("args-json") {
+		raw := strings.TrimSpace(parsed.String("args-json"))
+		if raw == "null" {
+			return workflowSetArgs{}, fmt.Errorf("--args-json must be an array of strings")
+		}
+		if err := json.Unmarshal([]byte(raw), &executionArgs); err != nil {
+			return workflowSetArgs{}, fmt.Errorf("invalid --args-json: %w", err)
+		}
+	}
+	if err := brainapi.ValidateWorkflowExecution(commandOverride, executionArgs); err != nil {
+		return workflowSetArgs{}, err
+	}
 	return workflowSetArgs{
+		command: commandOverride, args: executionArgs,
 		projectName:  parsed.Positional(0),
 		workflowName: parsed.Positional(1),
 		imageRef:     parsed.String("image"),
@@ -184,6 +211,7 @@ func (cmd *workflowCommand) runStatus(ctx context.Context, brainClient *client.C
 			if workflow.Name == args[1] {
 				output.WriteSection(cmd.stdout, "Workflow")
 				output.WriteKeyValues(cmd.stdout, workflowDefinitionPairs(workflow))
+				output.WriteKeyValues(cmd.stdout, workflowExecutionPairs(workflow.Command, workflow.Args))
 				break
 			}
 		}
@@ -399,6 +427,19 @@ func parseWorkflowLogsArgs(args []string) (bool, []string, error) {
 	return follow, parsed.Positionals(), nil
 }
 
+func workflowExecutionPairs(command *string, args brainapi.WorkflowArgs) [][2]string {
+	executable := "image default"
+	if command != nil {
+		executable = *command
+	}
+	arguments := "image default"
+	if args != nil {
+		encoded, _ := json.Marshal(args)
+		arguments = string(encoded)
+	}
+	return [][2]string{{"Command", executable}, {"Args", arguments}}
+}
+
 func workflowDefinitionPairs(workflow brainapi.Workflow) [][2]string {
 	return [][2]string{
 		{"Project", workflow.ProjectName},
@@ -416,7 +457,7 @@ func workflowRunPairs(run brainapi.WorkflowRun) [][2]string {
 	if run.ExitCode != nil {
 		exitCode = fmt.Sprintf("%d", *run.ExitCode)
 	}
-	return [][2]string{
+	return append([][2]string{
 		{"Project", run.ProjectName},
 		{"Workflow", run.WorkflowName},
 		{"Run", run.ID},
@@ -425,5 +466,5 @@ func workflowRunPairs(run brainapi.WorkflowRun) [][2]string {
 		{"Exit Code", exitCode},
 		{"Created", valueOrDash(run.CreatedAt)},
 		{"Finished", valueOrDash(run.FinishedAt)},
-	}
+	}, workflowExecutionPairs(run.Command, run.Args)...)
 }

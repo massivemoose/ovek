@@ -1,0 +1,8 @@
+FROM docker.io/library/debian:bookworm-slim
+COPY workflow-command-probe /probe
+COPY workflow-command-probe /alternate
+COPY ["workflow-command-probe", "/program with spaces"]
+COPY algo-moose /algo-moose
+USER 65532:65532
+ENTRYPOINT ["/probe"]
+CMD ["image-default"]

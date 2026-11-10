@@ -137,6 +137,8 @@ type WorkflowLinks struct {
 }
 
 type Workflow struct {
+	Command            *string       `json:"command,omitempty"`
+	Args               WorkflowArgs  `json:"args"`
 	ProjectName        string        `json:"projectName"`
 	Name               string        `json:"name"`
 	SourceImageRef     string        `json:"sourceImageRef"`
@@ -157,6 +159,8 @@ type WorkflowRunLinks struct {
 }
 
 type WorkflowRun struct {
+	Command *string      `json:"command,omitempty"`
+	Args    WorkflowArgs `json:"args"`
 	// DatabaseMode is resolved by the processor while queued/active work prevents settings changes.
 	DatabaseMode       string           `json:"-"`
 	ID                 string           `json:"id"`
@@ -181,10 +185,12 @@ type WorkflowRun struct {
 }
 
 type UpsertWorkflowRequest struct {
-	ImageRef string `json:"imageRef"`
-	Schedule string `json:"schedule,omitempty"`
-	Enabled  *bool  `json:"enabled,omitempty"`
-	QueueCap int    `json:"queueCap,omitempty"`
+	Command  *string       `json:"command,omitempty"`
+	Args     *WorkflowArgs `json:"args,omitempty"`
+	ImageRef string        `json:"imageRef"`
+	Schedule string        `json:"schedule,omitempty"`
+	Enabled  *bool         `json:"enabled,omitempty"`
+	QueueCap int           `json:"queueCap,omitempty"`
 }
 
 type CreateWorkflowRunRequest struct {

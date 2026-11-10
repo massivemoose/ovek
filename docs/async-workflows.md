@@ -109,3 +109,26 @@ startup attempt. Containers without Ovek workflow ownership labels are left alon
 7. `./bin/ovek rm workflow-demo --remove-database --delete-database-data`
 
 Success looks like a queued workflow run that streams logs, reaches `succeeded`, and remains visible in `workflow status` after the container is removed.
+
+## Commands and argument snapshots
+
+A workflow can select one executable with `--command` and supply separate arguments with `--args-json`. Ovek uses OCI Entrypoint/Cmd directly. It does not split the executable string, join arguments into a command line, or add a shell. Spaces, quotes, Unicode and empty-string arguments retain their literal values.
+
+1. `ovek workflow set <PROJECT> heartbeat --image <WORKFLOW_IMAGE> --command /worker --args-json '["heartbeat"]'`
+2. `ovek workflow set <PROJECT> preview --image <WORKFLOW_IMAGE> --command /worker --args-json '["preview","--format","json"]'`
+3. `ovek workflow set <PROJECT> no-args --image <WORKFLOW_IMAGE> --command /worker --args-json '[]'`
+
+Replace the project, image and executable with values supported by your capsule. Setting a definition does not execute it.
+
+| Supplied settings | Execution |
+| --- | --- |
+| No command or args | Preserve image Entrypoint and Cmd. |
+| Command only | Replace Entrypoint with that one executable; preserve image Cmd. |
+| Args only | Preserve image Entrypoint; replace Cmd with the supplied array. |
+| Explicit empty args `[]` | Clear image Cmd. An entrypoint or explicit command must still supply an executable. |
+
+The authenticated definition API accepts `command` (one nonempty executable string) and `args` (an array of strings). Omitted or JSON-null values preserve the corresponding image default; API responses use `args:null` for default arguments and `args:[]` for explicitly cleared arguments. The CLI requires an actual JSON array when `--args-json` is supplied. NUL characters, more than128 arguments, and more than65536 total executable/argument bytes including string terminators are rejected before saving a definition. Commands/arguments are readable workflow metadata; use project secrets for credentials.
+
+Definition updates are complete replacements: omitting command/argument flags on a later `workflow set` resets those fields to image defaults. Every newly accepted manual, API-triggered or scheduled run stores its own command/argument snapshot in the same transaction as queue admission. Editing a definition changes subsequent runs; already queued runs retain their accepted values, including an explicit empty array. Skipped schedule records also preserve the definition they observed. Idempotent retries return the original run and its original snapshot.
+
+Runs from older databases retain image defaults; an upgrade does not populate their fields from the latest definition. CLI definition/run status displays the stored executable and JSON argument array, or “image default.” Application execution authorization, duplicate prevention and scheduling windows remain application responsibilities.

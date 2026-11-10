@@ -299,6 +299,12 @@ CREATE UNIQUE INDEX idx_workflow_runs_idempotency
 ALTER TABLE projects ADD COLUMN database_mode TEXT NOT NULL DEFAULT 'pocketbase' CHECK (database_mode IN ('pocketbase','none'));
 ALTER TABLE projects ADD COLUMN settings_version INTEGER NOT NULL DEFAULT 1;
 `},
+	{version: 14, name: "snapshot workflow execution commands", upSQL: `
+ALTER TABLE workflows ADD COLUMN command TEXT;
+ALTER TABLE workflows ADD COLUMN args_json TEXT;
+ALTER TABLE workflow_runs ADD COLUMN command TEXT;
+ALTER TABLE workflow_runs ADD COLUMN args_json TEXT;
+`},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {
