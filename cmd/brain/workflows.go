@@ -38,6 +38,7 @@ var (
 
 type createWorkflowRunOptions struct {
 	TriggerType    string
+	RunTimeout     time.Duration
 	Payload        json.RawMessage
 	IdempotencyKey string
 	TriggerTokenID string
@@ -50,6 +51,19 @@ func isValidWorkflowName(name string) bool {
 func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflowDefinition) (workflowDefinition, error) {
 	if err := brainapi.ValidateWorkflowExecution(workflow.Command, workflow.Args); err != nil {
 		return workflowDefinition{}, err
+	}
+	spec, zone, _, err := compileWorkflowSchedule(workflow.Schedule, workflow.ScheduleTimezone)
+	if err != nil {
+		return workflowDefinition{}, err
+	}
+	workflow.Schedule = spec
+	workflow.ScheduleTimezone = zone
+	if workflow.Timeout != nil {
+		value, err := resolvedWorkflowTimeout(workflow.Timeout, 0)
+		if err != nil {
+			return workflowDefinition{}, err
+		}
+		workflow.Timeout = &value
 	}
 	now := strings.TrimSpace(workflow.UpdatedAt)
 	if now == "" {
@@ -75,10 +89,12 @@ func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflow
 
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO workflows(project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO workflows(project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json, schedule_timezone, timeout)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(project_name, name) DO UPDATE SET
-			command = excluded.command,
+			schedule_timezone=excluded.schedule_timezone,
+ timeout=excluded.timeout,
+ command = excluded.command,
 			args_json = excluded.args_json,
 			source_image_ref = excluded.source_image_ref,
 			resolved_repo_digest = excluded.resolved_repo_digest,
@@ -98,7 +114,7 @@ func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflow
 		boolInt(workflow.Enabled),
 		createdAt,
 		now,
-		nullableCommand(workflow.Command), nullableWorkflowArgs(workflow.Args),
+		nullableCommand(workflow.Command), nullableWorkflowArgs(workflow.Args), workflow.ScheduleTimezone, nullableCommand(workflow.Timeout),
 	); err != nil {
 		return workflowDefinition{}, fmt.Errorf("upsert workflow: %w", err)
 	}
@@ -112,6 +128,7 @@ func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflow
 	}
 
 	return decorateWorkflowDefinition(workflowDefinition{
+		ScheduleTimezone: workflow.ScheduleTimezone, Timeout: workflow.Timeout,
 		ProjectName:        workflow.ProjectName,
 		Name:               workflow.Name,
 		SourceImageRef:     workflow.SourceImageRef,
@@ -130,7 +147,7 @@ func upsertWorkflowDefinition(ctx context.Context, db *sql.DB, workflow workflow
 func listWorkflowDefinitions(ctx context.Context, db *sql.DB, projectName string) ([]workflowDefinition, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json
+		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json, schedule_timezone, timeout
 		 FROM workflows
 		 WHERE project_name = ? AND deleted_at IS NULL
 		 ORDER BY name ASC`,
@@ -176,7 +193,7 @@ func getWorkflowDefinitionQuery(ctx context.Context, queryer workflowQueryer, pr
 	workflow, err := scanWorkflowDefinition(
 		queryer.QueryRowContext(
 			ctx,
-			`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json
+			`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json, schedule_timezone, timeout
 			 FROM workflows
 			 WHERE project_name = ? AND name = ? AND deleted_at IS NULL`,
 			projectName,
@@ -253,8 +270,8 @@ func createWorkflowRunRecord(ctx context.Context, db *sql.DB, run workflowRun) (
 
 	if _, err := db.ExecContext(
 		ctx,
-		`INSERT INTO workflow_runs(id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO workflow_runs(id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		runID,
 		run.ProjectName,
 		run.WorkflowName,
@@ -273,7 +290,7 @@ func createWorkflowRunRecord(ctx context.Context, db *sql.DB, run workflowRun) (
 		now,
 		nullableString(run.StartedAt),
 		nullableString(run.FinishedAt),
-		nullableCommand(run.Command), nullableWorkflowArgs(run.Args),
+		nullableCommand(run.Command), nullableWorkflowArgs(run.Args), nullableString(run.Timeout),
 	); err != nil {
 		return workflowRun{}, fmt.Errorf("create workflow run: %w", err)
 	}
@@ -311,6 +328,10 @@ func createQueuedWorkflowRunWithOptions(ctx context.Context, db *sql.DB, project
 	}
 	if !found {
 		return workflowRun{}, false, errWorkflowNotFound
+	}
+	timeout, err := resolvedWorkflowTimeout(workflow.Timeout, options.RunTimeout)
+	if err != nil {
+		return workflowRun{}, false, err
 	}
 	// Authentication may have completed before removal revoked this token.
 	if triggerTokenID != "" {
@@ -353,6 +374,7 @@ func createQueuedWorkflowRunWithOptions(ctx context.Context, db *sql.DB, project
 	}
 
 	run, err := insertWorkflowRunTx(ctx, tx, workflowRun{
+		Timeout:            timeout,
 		ProjectName:        projectName,
 		WorkflowName:       workflowName,
 		TriggerType:        triggerType,
@@ -378,7 +400,7 @@ func createQueuedWorkflowRunWithOptions(ctx context.Context, db *sql.DB, project
 	return decorateWorkflowRun(run), true, nil
 }
 
-func createScheduledWorkflowRun(ctx context.Context, db *sql.DB, projectName string, workflowName string) (workflowRun, error) {
+func createScheduledWorkflowRun(ctx context.Context, db *sql.DB, projectName string, workflowName string, timeouts ...time.Duration) (workflowRun, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return workflowRun{}, fmt.Errorf("begin scheduled workflow run transaction: %w", err)
@@ -393,6 +415,14 @@ func createScheduledWorkflowRun(ctx context.Context, db *sql.DB, projectName str
 		return workflowRun{}, errWorkflowNotFound
 	}
 
+	fallback := defaultWorkflowRunTimeout
+	if len(timeouts) > 0 {
+		fallback = timeouts[0]
+	}
+	timeout, err := resolvedWorkflowTimeout(workflow.Timeout, fallback)
+	if err != nil {
+		return workflowRun{}, err
+	}
 	activeCount, err := countActiveWorkflowRuns(ctx, tx, projectName, workflowName)
 	if err != nil {
 		return workflowRun{}, err
@@ -401,6 +431,7 @@ func createScheduledWorkflowRun(ctx context.Context, db *sql.DB, projectName str
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if activeCount > 0 {
 		run, err := insertWorkflowRunTx(ctx, tx, workflowRun{
+			Timeout:            timeout,
 			ProjectName:        projectName,
 			WorkflowName:       workflowName,
 			TriggerType:        workflowRunTriggerSchedule,
@@ -429,6 +460,7 @@ func createScheduledWorkflowRun(ctx context.Context, db *sql.DB, projectName str
 	}
 
 	run, err := insertWorkflowRunTx(ctx, tx, workflowRun{
+		Timeout:            timeout,
 		ProjectName:        projectName,
 		WorkflowName:       workflowName,
 		TriggerType:        workflowRunTriggerSchedule,
@@ -474,8 +506,8 @@ func insertWorkflowRunTx(ctx context.Context, tx *sql.Tx, run workflowRun) (work
 
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO workflow_runs(id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO workflow_runs(id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		runID,
 		run.ProjectName,
 		run.WorkflowName,
@@ -494,7 +526,7 @@ func insertWorkflowRunTx(ctx context.Context, tx *sql.Tx, run workflowRun) (work
 		now,
 		nullableString(run.StartedAt),
 		nullableString(run.FinishedAt),
-		nullableCommand(run.Command), nullableWorkflowArgs(run.Args),
+		nullableCommand(run.Command), nullableWorkflowArgs(run.Args), nullableString(run.Timeout),
 	); err != nil {
 		return workflowRun{}, fmt.Errorf("create workflow run: %w", err)
 	}
@@ -528,7 +560,7 @@ func countActiveWorkflowRuns(ctx context.Context, queryer workflowQueryer, proje
 func listWorkflowRuns(ctx context.Context, db *sql.DB, projectName string, limit int) ([]workflowRun, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json
+		`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout
 		 FROM workflow_runs
 		 WHERE project_name = ?
 		 ORDER BY created_at DESC
@@ -560,7 +592,7 @@ func getWorkflowRun(ctx context.Context, db *sql.DB, projectName string, runID s
 	run, err := scanWorkflowRun(
 		db.QueryRowContext(
 			ctx,
-			`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json
+			`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout
 			 FROM workflow_runs
 			 WHERE project_name = ? AND id = ?`,
 			projectName,
@@ -578,7 +610,7 @@ func getWorkflowRunByID(ctx context.Context, db *sql.DB, runID string) (workflow
 	run, err := scanWorkflowRun(
 		db.QueryRowContext(
 			ctx,
-			`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json
+			`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout
 			 FROM workflow_runs
 			 WHERE id = ?`,
 			runID,
@@ -595,7 +627,7 @@ func getWorkflowRunByIdempotencyKeyTx(ctx context.Context, tx *sql.Tx, projectNa
 	run, err := scanWorkflowRun(
 		tx.QueryRowContext(
 			ctx,
-			`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json
+			`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout
 			 FROM workflow_runs
 			 WHERE project_name = ? AND workflow_name = ? AND idempotency_key = ?`,
 			projectName,
@@ -627,6 +659,7 @@ func scanWorkflowDefinition(scanner workflowScanner) (workflowDefinition, error)
 	var schedule sql.NullString
 	var enabled int
 	var command, argsJSON sql.NullString
+	var timeout sql.NullString
 
 	if err := scanner.Scan(
 		&workflow.ProjectName,
@@ -639,7 +672,7 @@ func scanWorkflowDefinition(scanner workflowScanner) (workflowDefinition, error)
 		&enabled,
 		&workflow.CreatedAt,
 		&workflow.UpdatedAt,
-		&command, &argsJSON,
+		&command, &argsJSON, &workflow.ScheduleTimezone, &timeout,
 	); err != nil {
 		return workflowDefinition{}, err
 	}
@@ -653,6 +686,10 @@ func scanWorkflowDefinition(scanner workflowScanner) (workflowDefinition, error)
 		workflow.Schedule = schedule.String
 	}
 	workflow.Enabled = enabled != 0
+	if timeout.Valid {
+		value := timeout.String
+		workflow.Timeout = &value
+	}
 	if command.Valid {
 		value := command.String
 		workflow.Command = &value
@@ -680,6 +717,7 @@ func scanWorkflowRun(scanner workflowScanner) (workflowRun, error) {
 	var startedAt sql.NullString
 	var finishedAt sql.NullString
 	var command, argsJSON sql.NullString
+	var timeout sql.NullString
 
 	if err := scanner.Scan(
 		&run.ID,
@@ -700,7 +738,7 @@ func scanWorkflowRun(scanner workflowScanner) (workflowRun, error) {
 		&run.CreatedAt,
 		&startedAt,
 		&finishedAt,
-		&command, &argsJSON,
+		&command, &argsJSON, &timeout,
 	); err != nil {
 		return workflowRun{}, err
 	}
@@ -734,6 +772,9 @@ func scanWorkflowRun(scanner workflowScanner) (workflowRun, error) {
 	}
 	if startedAt.Valid {
 		run.StartedAt = startedAt.String
+	}
+	if timeout.Valid {
+		run.Timeout = timeout.String
 	}
 	if finishedAt.Valid {
 		run.FinishedAt = finishedAt.String
@@ -774,6 +815,18 @@ func normalizeWorkflowRunPayload(payload json.RawMessage) json.RawMessage {
 }
 
 func decorateWorkflowDefinition(workflow workflowDefinition) workflowDefinition {
+	if workflow.ScheduleTimezone == "" {
+		workflow.ScheduleTimezone = "UTC"
+	}
+	if workflow.Enabled && workflow.Schedule != "" {
+		_, _, schedule, err := compileWorkflowSchedule(workflow.Schedule, workflow.ScheduleTimezone)
+		if err == nil {
+			next := schedule.Next(time.Now().UTC())
+			if !next.IsZero() {
+				workflow.NextScheduledAt = next.UTC().Format(time.RFC3339)
+			}
+		}
+	}
 	workflow.Links = workflowLinks{
 		Self: brainapi.ProjectWorkflowPath(workflow.ProjectName, workflow.Name),
 		Runs: brainapi.ProjectWorkflowDefinitionRunsPath(

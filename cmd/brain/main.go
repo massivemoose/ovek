@@ -182,7 +182,7 @@ func runBrain(ctx context.Context) (resultErr error) {
 		return fmt.Errorf("failed to start job manager: %w", err)
 	}
 	jobsStarted = true
-	workflowScheduler = newWorkflowScheduler(db, workflowManager)
+	workflowScheduler = newWorkflowScheduler(db, workflowManager, cfg.WorkflowRunTimeout)
 	if err := workflowScheduler.Start(claimsContext); err != nil {
 		return fmt.Errorf("failed to start workflow scheduler: %w", err)
 	}

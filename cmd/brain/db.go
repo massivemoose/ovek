@@ -305,6 +305,15 @@ ALTER TABLE workflows ADD COLUMN args_json TEXT;
 ALTER TABLE workflow_runs ADD COLUMN command TEXT;
 ALTER TABLE workflow_runs ADD COLUMN args_json TEXT;
 `},
+	{version: 15, name: "add workflow timezone and execution budget", upSQL: `
+ALTER TABLE workflows ADD COLUMN schedule_timezone TEXT NOT NULL DEFAULT 'UTC';
+ALTER TABLE workflows ADD COLUMN timeout TEXT;
+ALTER TABLE workflow_runs ADD COLUMN timeout TEXT;
+UPDATE workflows SET
+ schedule_timezone=substr(schedule,instr(schedule,'=')+1,instr(schedule,' ')-instr(schedule,'=')-1),
+ schedule=ltrim(substr(schedule,instr(schedule,' ')+1))
+ WHERE (substr(schedule,1,8)='CRON_TZ=' OR substr(schedule,1,3)='TZ=') AND instr(schedule,' ')>0;
+`},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {

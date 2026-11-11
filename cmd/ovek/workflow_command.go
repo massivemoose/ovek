@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
+	_ "time/tzdata"
 
 	"github.com/massivemoose/chomp"
 	"github.com/massivemoose/ovek/internal/brainapi"
@@ -63,7 +65,7 @@ func (cmd *workflowCommand) Run(ctx context.Context, args []string) error {
 }
 
 func (cmd *workflowCommand) Usage(w io.Writer) {
-	_, _ = fmt.Fprintf(w, "Usage:\n  ovek workflow set <project> <name> --image <capsule-ref> [--schedule '<cron>'] [--command <executable>] [--args-json '<JSON array>']\n  ovek workflow run <project> <name>\n  ovek workflow list <project>\n  ovek workflow status <project> [<name>]\n  ovek workflow logs <project> <run-id> [--follow|--no-follow]\n  ovek workflow token create <project> <workflow> --label <label>\n  ovek workflow token list <project> <workflow>\n  ovek workflow token rm <project> <workflow> <token-id>\n  ovek workflow rm <project> <name>\n")
+	_, _ = fmt.Fprintf(w, "Usage:\n  ovek workflow set <project> <name> --image <capsule-ref> [--schedule '<cron>'] [--timezone <IANA-name>] [--timeout <duration>] [--command <executable>] [--args-json '<JSON array>']\n  ovek workflow run <project> <name>\n  ovek workflow list <project>\n  ovek workflow status <project> [<name>]\n  ovek workflow logs <project> <run-id> [--follow|--no-follow]\n  ovek workflow token create <project> <workflow> --label <label>\n  ovek workflow token list <project> <workflow>\n  ovek workflow token rm <project> <workflow> <token-id>\n  ovek workflow rm <project> <name>\n")
 }
 
 func (cmd *workflowCommand) runSet(ctx context.Context, brainClient *client.Client, args []string) error {
@@ -72,7 +74,7 @@ func (cmd *workflowCommand) runSet(ctx context.Context, brainClient *client.Clie
 		return err
 	}
 
-	request := brainapi.UpsertWorkflowRequest{ImageRef: setArgs.imageRef, Schedule: setArgs.schedule, Command: setArgs.command}
+	request := brainapi.UpsertWorkflowRequest{ImageRef: setArgs.imageRef, Schedule: setArgs.schedule, Command: setArgs.command, ScheduleTimezone: setArgs.timezone, Timeout: setArgs.timeout}
 	if setArgs.args != nil {
 		request.Args = &setArgs.args
 	}
@@ -96,18 +98,41 @@ type workflowSetArgs struct {
 	schedule     string
 	command      *string
 	args         brainapi.WorkflowArgs
+	timezone     string
+	timeout      *string
 }
 
 func parseWorkflowSetArgs(args []string) (workflowSetArgs, error) {
 	parsed, err := ovekCommand("workflow", "set").
 		String("image", chomp.Required()).
 		String("schedule").
+		String("timezone").
+		String("timeout").
 		String("command").
 		String("args-json").
 		Positionals(2, 2, "project", "name").
 		Parse(args)
 	if err != nil {
 		return workflowSetArgs{}, normalizeChompError(err)
+	}
+	zone := parsed.String("timezone")
+	if zone != "" {
+		if zone == "Local" {
+			return workflowSetArgs{}, fmt.Errorf("--timezone must be an explicit IANA location")
+		}
+		if _, err := time.LoadLocation(zone); err != nil {
+			return workflowSetArgs{}, fmt.Errorf("invalid --timezone: %w", err)
+		}
+	}
+	var timeout *string
+	if parsed.IsSet("timeout") {
+		value := parsed.String("timeout")
+		duration, err := time.ParseDuration(value)
+		if err != nil || duration <= 0 {
+			return workflowSetArgs{}, fmt.Errorf("--timeout must be a positive Go duration")
+		}
+		value = duration.String()
+		timeout = &value
 	}
 	var commandOverride *string
 	if parsed.IsSet("command") {
@@ -128,7 +153,7 @@ func parseWorkflowSetArgs(args []string) (workflowSetArgs, error) {
 		return workflowSetArgs{}, err
 	}
 	return workflowSetArgs{
-		command: commandOverride, args: executionArgs,
+		command: commandOverride, args: executionArgs, timezone: zone, timeout: timeout,
 		projectName:  parsed.Positional(0),
 		workflowName: parsed.Positional(1),
 		imageRef:     parsed.String("image"),
@@ -191,9 +216,9 @@ func (cmd *workflowCommand) runList(ctx context.Context, brainClient *client.Cli
 	}
 	rows := make([][]string, 0, len(workflows))
 	for _, workflow := range workflows {
-		rows = append(rows, []string{workflow.Name, workflow.SourceImageRef, valueOrDash(workflow.Schedule), fmt.Sprintf("%t", workflow.Enabled)})
+		rows = append(rows, []string{workflow.Name, workflow.SourceImageRef, valueOrDash(workflow.Schedule), workflowTimezone(workflow.ScheduleTimezone), valueOrDash(workflow.NextScheduledAt), fmt.Sprintf("%t", workflow.Enabled)})
 	}
-	output.WriteTable(cmd.stdout, []string{"Name", "Image", "Schedule", "Enabled"}, rows)
+	output.WriteTable(cmd.stdout, []string{"Name", "Image", "Schedule", "Timezone", "Next (UTC)", "Enabled"}, rows)
 	return nil
 }
 
@@ -440,6 +465,13 @@ func workflowExecutionPairs(command *string, args brainapi.WorkflowArgs) [][2]st
 	return [][2]string{{"Command", executable}, {"Args", arguments}}
 }
 
+func workflowTimezone(zone string) string {
+	if zone == "" {
+		return "UTC"
+	}
+	return zone
+}
+
 func workflowDefinitionPairs(workflow brainapi.Workflow) [][2]string {
 	return [][2]string{
 		{"Project", workflow.ProjectName},
@@ -448,8 +480,16 @@ func workflowDefinitionPairs(workflow brainapi.Workflow) [][2]string {
 		{"Digest", valueOrDash(workflow.ResolvedRepoDigest)},
 		{"Runtime Image", valueOrDash(workflow.RuntimeImageID)},
 		{"Schedule", valueOrDash(workflow.Schedule)},
+		{"Timezone", workflowTimezone(workflow.ScheduleTimezone)}, {"Next (UTC)", valueOrDash(workflow.NextScheduledAt)}, {"Timeout", timeoutSummary(workflow.Timeout)},
 		{"Enabled", fmt.Sprintf("%t", workflow.Enabled)},
 	}
+}
+
+func timeoutSummary(value *string) string {
+	if value == nil {
+		return "install default"
+	}
+	return *value
 }
 
 func workflowRunPairs(run brainapi.WorkflowRun) [][2]string {
@@ -465,6 +505,7 @@ func workflowRunPairs(run brainapi.WorkflowRun) [][2]string {
 		{"Status", run.Status},
 		{"Exit Code", exitCode},
 		{"Created", valueOrDash(run.CreatedAt)},
+		{"Started", valueOrDash(run.StartedAt)}, {"Timeout", valueOrDash(run.Timeout)},
 		{"Finished", valueOrDash(run.FinishedAt)},
 	}, workflowExecutionPairs(run.Command, run.Args)...)
 }

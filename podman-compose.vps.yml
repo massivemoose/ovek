@@ -34,6 +34,7 @@ services:
       - RUNTIME_HOST=${RUNTIME_HOST:-unix:///run/podman/podman.sock}
       - PROJECTS_HOST_DATA_DIR=${PWD}/brain_data/projects
       - OVEK_HOST_DATA_DIR=${PWD}/brain_data
+      - OVEK_WORKFLOW_RUN_TIMEOUT=${OVEK_WORKFLOW_RUN_TIMEOUT:-10m}
       - POCKETBASE_IMAGE=${POCKETBASE_IMAGE:-ghcr.io/massivemoose/ovek-pocketbase:v0.38.1}
       - TRAEFIK_DYNAMIC_CONFIG_DIR=/var/lib/ovek/traefik/dynamic
       - OVEK_PUBLIC_BASE_DOMAIN=${OVEK_PUBLIC_BASE_DOMAIN:-}

@@ -68,6 +68,7 @@ func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueue
 
 		run, created, err := createQueuedWorkflowRunWithOptions(r.Context(), db, projectName, workflowName, createWorkflowRunOptions{
 			TriggerType:    request.TriggerType,
+			RunTimeout:     cfg.WorkflowRunTimeout,
 			Payload:        payload,
 			IdempotencyKey: r.Header.Get(headerIdempotencyKey),
 			TriggerTokenID: auth.triggerTokenID,

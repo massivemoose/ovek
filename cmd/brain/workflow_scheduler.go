@@ -17,22 +17,28 @@ type workflowScheduleController interface {
 }
 
 type workflowScheduler struct {
-	db       *sql.DB
-	enqueuer workflowRunEnqueuer
-	cron     *cron.Cron
-	mu       sync.Mutex
-	entries  map[string]cron.EntryID
-	ctx      context.Context
-	stopped  bool
+	db         *sql.DB
+	enqueuer   workflowRunEnqueuer
+	cron       *cron.Cron
+	mu         sync.Mutex
+	entries    map[string]cron.EntryID
+	ctx        context.Context
+	stopped    bool
+	runTimeout time.Duration
 }
 
-func newWorkflowScheduler(db *sql.DB, enqueuer workflowRunEnqueuer) *workflowScheduler {
+func newWorkflowScheduler(db *sql.DB, enqueuer workflowRunEnqueuer, timeouts ...time.Duration) *workflowScheduler {
+	timeout := defaultWorkflowRunTimeout
+	if len(timeouts) > 0 {
+		timeout = timeouts[0]
+	}
 	return &workflowScheduler{
-		db:       db,
-		enqueuer: enqueuer,
-		cron:     cron.New(cron.WithLocation(time.UTC)),
-		entries:  make(map[string]cron.EntryID),
-		ctx:      context.Background(),
+		db:         db,
+		runTimeout: timeout,
+		enqueuer:   enqueuer,
+		cron:       cron.New(cron.WithLocation(time.UTC)),
+		entries:    make(map[string]cron.EntryID),
+		ctx:        context.Background(),
 	}
 }
 
@@ -57,6 +63,10 @@ func (scheduler *workflowScheduler) Start(ctx context.Context) error {
 }
 
 func (scheduler *workflowScheduler) Replace(workflow workflowDefinition) error {
+	_, zone, compiled, err := compileWorkflowSchedule(workflow.Schedule, workflow.ScheduleTimezone)
+	if err != nil {
+		return err
+	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
 	if scheduler.stopped {
@@ -72,20 +82,21 @@ func (scheduler *workflowScheduler) Replace(workflow workflowDefinition) error {
 		return nil
 	}
 
-	entryID, err := scheduler.cron.AddFunc(workflow.Schedule, func() {
-		run, err := createScheduledWorkflowRun(scheduler.ctx, scheduler.db, workflow.ProjectName, workflow.Name)
+	entryID := scheduler.cron.Schedule(compiled, cron.FuncJob(func() {
+		run, err := createScheduledWorkflowRun(scheduler.ctx, scheduler.db, workflow.ProjectName, workflow.Name, scheduler.runTimeout)
 		if err != nil {
 			log.Printf("failed to create scheduled workflow run for %s/%s: %v", workflow.ProjectName, workflow.Name, err)
 			return
 		}
+		if run.Status == workflowRunStatusSkipped {
+			log.Printf("scheduled workflow %s/%s skipped run=%s because work is already queued or running", workflow.ProjectName, workflow.Name, run.ID)
+		}
 		if run.Status == workflowRunStatusQueued && scheduler.enqueuer != nil {
 			scheduler.enqueuer.Enqueue(run.ID)
 		}
-	})
-	if err != nil {
-		return fmt.Errorf("schedule workflow %s/%s: %w", workflow.ProjectName, workflow.Name, err)
-	}
+	}))
 	scheduler.entries[key] = entryID
+	log.Printf("scheduled workflow %s/%s timezone=%s next=%s; missed ticks are not backfilled", workflow.ProjectName, workflow.Name, zone, compiled.Next(time.Now()).UTC().Format(time.RFC3339))
 	return nil
 }
 
@@ -107,7 +118,7 @@ func workflowScheduleKey(projectName string, workflowName string) string {
 func listScheduledWorkflowDefinitions(ctx context.Context, db *sql.DB) ([]workflowDefinition, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json
+		`SELECT project_name, name, source_image_ref, resolved_repo_digest, runtime_image_id, schedule, queue_cap, enabled, created_at, updated_at, command, args_json, schedule_timezone, timeout
 		 FROM workflows
 		 WHERE deleted_at IS NULL
 		   AND enabled = 1

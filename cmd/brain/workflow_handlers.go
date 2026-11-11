@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"github.com/massivemoose/ovek/internal/brainapi"
 	"net/http"
 	"strings"
@@ -102,12 +101,18 @@ func handleUpsertWorkflowDefinition(db *sql.DB, imageResolver workflowImageResol
 			return
 		}
 
-		schedule, err := normalizeWorkflowSchedule(request.Schedule)
+		schedule, timezone, _, err := compileWorkflowSchedule(request.Schedule, request.ScheduleTimezone)
 		if err != nil {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, err.Error())
 			return
 		}
 
+		if request.Timeout != nil {
+			if _, err := parseWorkflowTimeout(*request.Timeout); err != nil {
+				writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, err.Error())
+				return
+			}
+		}
 		if request.QueueCap < 0 {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, "queueCap must be positive")
 			return
@@ -133,6 +138,7 @@ func handleUpsertWorkflowDefinition(db *sql.DB, imageResolver workflowImageResol
 
 		workflow, err := upsertWorkflowDefinition(r.Context(), db, workflowDefinition{
 			Command: request.Command, Args: executionArgs,
+			ScheduleTimezone: timezone, Timeout: request.Timeout,
 			ProjectName:        projectName,
 			Name:               workflowName,
 			SourceImageRef:     imageMetadata.SourceImageRef,
@@ -208,13 +214,6 @@ func validateWorkflowDefinitionPath(w http.ResponseWriter, r *http.Request) (str
 }
 
 func normalizeWorkflowSchedule(schedule string) (string, error) {
-	schedule = strings.TrimSpace(schedule)
-	if schedule == "" {
-		return "", nil
-	}
-	if _, err := workflowCronParser.Parse(schedule); err != nil {
-		return "", fmt.Errorf("invalid schedule: %w", err)
-	}
-
-	return schedule, nil
+	spec, _, _, err := compileWorkflowSchedule(schedule, "UTC")
+	return spec, err
 }

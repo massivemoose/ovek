@@ -66,6 +66,13 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 	if processor.timeout <= 0 {
 		processor.timeout = defaultWorkflowRunTimeout
 	}
+	timeout := processor.timeout
+	if run.Timeout != "" {
+		timeout, err = parseWorkflowTimeout(run.Timeout)
+		if err != nil {
+			return result, err
+		}
+	}
 	if processor.db != nil {
 		exists, err := projectExists(processor.db, run.ProjectName)
 		if err != nil {
@@ -137,16 +144,23 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 		}
 	}()
 
-	if err := processor.runtime.StartWorkflowContainer(ctx, containerID); err != nil {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	defer func() {
+		if runCtx.Err() == context.DeadlineExceeded && !errors.Is(err, errWorkflowRunTimedOut) {
+			err = errors.Join(err, fmt.Errorf("%w after %s", errWorkflowRunTimedOut, timeout))
+		}
+	}()
+	if err := processor.runtime.StartWorkflowContainer(runCtx, containerID); err != nil {
 		return result, fmt.Errorf("start workflow container: %w", err)
 	}
 
-	logs, err := processor.runtime.StreamWorkflowContainerLogs(ctx, containerID)
+	logs, err := processor.runtime.StreamWorkflowContainerLogs(runCtx, containerID)
 	if err != nil {
 		return result, fmt.Errorf("stream workflow container logs: %w", err)
 	}
 	logCopyDone := make(chan error, 1)
-	stopLogs := context.AfterFunc(ctx, func() { _ = logs.Close() })
+	stopLogs := context.AfterFunc(runCtx, func() { _ = logs.Close() })
 	defer stopLogs()
 	go func() {
 		defer logs.Close()
@@ -154,15 +168,14 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 		logCopyDone <- copyErr
 	}()
 
-	runCtx, cancel := context.WithTimeout(ctx, processor.timeout)
-	defer cancel()
-
 	exitCode, err := processor.runtime.WaitWorkflowContainer(runCtx, containerID)
-	result.ExitCode = &exitCode
+	if err == nil {
+		result.ExitCode = &exitCode
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		_ = logs.Close()
 		<-logCopyDone
-		return result, fmt.Errorf("%w after %s", errWorkflowRunTimedOut, processor.timeout)
+		return result, fmt.Errorf("%w after %s", errWorkflowRunTimedOut, timeout)
 	}
 	if err != nil {
 		_ = logs.Close()

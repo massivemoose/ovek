@@ -54,7 +54,7 @@ runs and token creation with 404; an old revoked trigger token returns 401.
 - `workflow set` pulls the image immediately using Ovek registry credentials.
 - Mutable tag updates are explicit: run `workflow set` again to refresh image metadata.
 - Runs use the stored runtime image ID when available.
-- Scheduled runs are evaluated by Brain in UTC.
+- Scheduled runs use the definition's IANA timezone, defaulting to `UTC`.
 - Scheduled overlap is skipped; manual/API overlap queues until the workflow queue cap.
 - Default queue cap is `64` per workflow.
 - SQLite holds the durable queue; notification capacity does not limit the backlog.
@@ -62,7 +62,7 @@ runs and token creation with 404; an old revoked trigger token returns 401.
   Requests and scheduled ticks return after durable admission without waiting for
   earlier executions. A one-second sweep discovers committed runs even if their
   wake-up notification was missed and retries transient claim errors.
-- Default execution timeout is 10 minutes. Brain admins can override the install-wide default with `OVEK_WORKFLOW_RUN_TIMEOUT`, using Go duration syntax such as `5m`, `30m`, or `1h`.
+- Default execution timeout is 10 minutes. Brain admins can override the install-wide default with `OVEK_WORKFLOW_RUN_TIMEOUT`, using Go duration syntax such as `5m`, `30m`, or `1h`. A definition can override it with `--timeout`; new runs save the resolved budget when admitted.
 - App capsules receive `OVEK_BRAIN_URL`, and trigger tokens can enqueue one scoped workflow without exposing a full Brain API key.
 - Project removal deletes workflow definitions, workflow run rows, managed workflow logs, and outstanding workflow containers. It does not delete workflow images.
 
@@ -78,6 +78,20 @@ OVEK_WORKFLOW_PAYLOAD_FILE=/var/run/ovek/workflow-payload.json
 ```
 
 Project env and secrets from the captured project config revision are injected after those built-ins. Workflow readiness is exit-code based: exit `0` succeeds, non-zero fails. See [Workflow triggers](workflow-triggers.md) for app-triggered runs, payloads, idempotency, and language examples.
+
+## Timezones and execution budgets
+
+```sh
+ovek workflow set reports daily --image <workflow-image> --schedule '0 9 * * 1-5' --timezone America/New_York --timeout 20m
+```
+
+`--timezone` sets `scheduleTimezone` in the API. Brain embeds timezone data, so named locations work without an operating-system timezone database. `Local`, invalid locations and embedded `TZ=` or `CRON_TZ=` schedule prefixes are rejected. Existing valid prefixed schedules are separated into schedule and timezone during upgrade. Definition list/status includes the timezone and next fire time in UTC; disabled or unscheduled definitions have no next fire time.
+
+Cron follows civil time: a time skipped by a daylight-saving transition does not run; a repeated time can fire twice. Brain does not backfill ticks missed while it was stopped. Existing durable queued runs remain queued, including after a schedule is disabled. Applications that require freshness must reject stale work themselves.
+
+`--timeout` accepts a positive Go duration. Zero, negative and invalid values are rejected. Definition updates replace all settings: omitting `--timezone` resets it to UTC and omitting `--timeout` restores the installed default for subsequent admissions. Already admitted runs keep their saved budget through definition changes, idempotent retries and restarts. Historical runs admitted before timeout snapshots were added use the installed default if executed later. Run status shows the saved budget and start time separately from queue admission time.
+
+The execution timer covers container start, log collection and waiting for exit. Queue time and provisioning before container start are outside that budget. Allow for runtime overhead even for very short commands. On failure or timeout, cleanup has a separate bounded ten-second window, including a five-second graceful-stop allowance. Unconfirmed cleanup blocks further workflow dispatch. A stopped container does not prove that an external order or other remote side effect was cancelled; reconcile those effects before retrying.
 
 ## Restart recovery
 
