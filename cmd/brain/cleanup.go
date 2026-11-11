@@ -439,6 +439,10 @@ func clearProjectWorkflowState(db *sql.DB, projectName string) error {
 	if err != nil {
 		return fmt.Errorf("begin workflow cleanup transaction: %w", err)
 	}
+	if _, err := tx.Exec(`DELETE FROM project_tokens WHERE project_name = ?`, projectName); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("delete project tokens: %w", err)
+	}
 	if _, err := tx.Exec(`DELETE FROM workflow_trigger_tokens WHERE project_name = ?`, projectName); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("delete workflow trigger tokens for project %q: %w", projectName, err)

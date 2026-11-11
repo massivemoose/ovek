@@ -314,6 +314,19 @@ UPDATE workflows SET
  schedule=ltrim(substr(schedule,instr(schedule,' ')+1))
  WHERE (substr(schedule,1,8)='CRON_TZ=' OR substr(schedule,1,3)='TZ=') AND instr(schedule,' ')>0;
 `},
+	{version: 16, name: "add project scoped tokens", upSQL: `
+CREATE TABLE project_tokens (
+ id TEXT PRIMARY KEY,
+ project_name TEXT NOT NULL REFERENCES projects(name),
+ label TEXT NOT NULL,
+ scopes_json TEXT NOT NULL,
+ token_hash TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ last_used_at TEXT,
+ revoked_at TEXT
+);
+CREATE INDEX idx_project_tokens_project ON project_tokens(project_name,created_at DESC);
+`},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {

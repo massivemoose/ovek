@@ -48,7 +48,7 @@ func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueue
 		if request.TriggerType == "" {
 			request.TriggerType = auth.defaultTriggerType
 		}
-		if auth.triggerTokenID != "" && request.TriggerType != workflowRunTriggerAPI {
+		if (auth.triggerTokenID != "" || auth.projectTokenID != "") && request.TriggerType != workflowRunTriggerAPI {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, "triggerType must be api")
 			return
 		}
@@ -72,9 +72,14 @@ func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueue
 			Payload:        payload,
 			IdempotencyKey: r.Header.Get(headerIdempotencyKey),
 			TriggerTokenID: auth.triggerTokenID,
+			ProjectTokenID: auth.projectTokenID,
 		})
 		if errors.Is(err, errWorkflowIdempotencyKeyTooLong) {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, err.Error())
+			return
+		}
+		if errors.Is(err, errInvalidProjectToken) {
+			writeJSONError(w, http.StatusUnauthorized, errorCodeUnauthorized, "unauthorized")
 			return
 		}
 		if errors.Is(err, errWorkflowNotFound) {
@@ -118,10 +123,15 @@ func handleCreateWorkflowRun(cfg config, db *sql.DB, enqueuer workflowRunEnqueue
 type workflowRunCreateAuth struct {
 	actor              string
 	defaultTriggerType string
+	projectTokenID     string
 	triggerTokenID     string
 }
 
 func authenticateWorkflowRunCreateRequest(w http.ResponseWriter, r *http.Request, cfg config, db *sql.DB, projectName string, workflowName string) (workflowRunCreateAuth, bool) {
+	if len(r.Header.Values(headerProjectToken)) > 0 {
+		id, ok := authenticateProjectToken(w, r, db, projectName, "workflow:run:"+workflowName)
+		return workflowRunCreateAuth{actor: "project-token:" + id, defaultTriggerType: workflowRunTriggerAPI, projectTokenID: id}, ok
+	}
 	attempt, allowed := beginAuthAttempt(w, r)
 	if !allowed {
 		return workflowRunCreateAuth{}, false

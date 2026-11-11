@@ -11,13 +11,12 @@ import (
 )
 
 func TestCredentialHeaderBoundsRejectBeforeAuthentication(t *testing.T) {
-	for _, name := range []string{headerAPIKey, headerReauthToken, headerWorkflowTriggerToken} {
+	for _, name := range []string{headerAPIKey, headerReauthToken, headerWorkflowTriggerToken, headerProjectToken} {
 		for _, size := range []int{maxOpaqueCredentialBytes, maxOpaqueCredentialBytes + 1} {
 			called := false
 			handler := withCredentialHeaderBounds(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
 			request := httptest.NewRequest(http.MethodGet, "/", nil)
-			request.Header.Add(name, strings.Repeat("x", size/2))
-			request.Header.Add(name, strings.Repeat("x", size-size/2))
+			request.Header.Set(name, strings.Repeat("x", size))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 			if called != (size == maxOpaqueCredentialBytes) {

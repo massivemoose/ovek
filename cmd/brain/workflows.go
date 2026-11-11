@@ -41,6 +41,7 @@ type createWorkflowRunOptions struct {
 	RunTimeout     time.Duration
 	Payload        json.RawMessage
 	IdempotencyKey string
+	ProjectTokenID string
 	TriggerTokenID string
 }
 
@@ -344,6 +345,11 @@ func createQueuedWorkflowRunWithOptions(ctx context.Context, db *sql.DB, project
 		}
 	}
 
+	if options.ProjectTokenID != "" {
+		if _, err := projectTokenPermission(ctx, tx, projectName, options.ProjectTokenID, "workflow:run:"+workflowName); err != nil {
+			return workflowRun{}, false, err
+		}
+	}
 	if idempotencyKey != "" {
 		existingRun, found, err := getWorkflowRunByIdempotencyKeyTx(ctx, tx, projectName, workflowName, idempotencyKey)
 		if err != nil {

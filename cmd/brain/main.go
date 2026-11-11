@@ -235,6 +235,9 @@ func newHandlerWithRegistryStore(cfg config, db *sql.DB, enqueuer deploymentEnqu
 	apiMux.HandleFunc("DELETE /v1/auth/api-keys/{keyID}", requireCriticalReauth(cfg, db, "auth.api_key_revoke.authorized", handleRevokeAPIKey(db)))
 	apiMux.HandleFunc("POST /v1/auth/password", requireCriticalReauth(cfg, db, "auth.password_change.authorized", handleChangePassword(db)))
 	settingsService := projectSettingsService{db: db, runtime: projectPocketBaseService.runtime, projectsHostDataDir: cfg.ProjectsHostDataDir}
+	apiMux.HandleFunc("GET /v1/projects/{projectName}/tokens", handleProjectTokens(db))
+	apiMux.HandleFunc("POST /v1/projects/{projectName}/tokens", requireCriticalReauth(cfg, db, "project.token_create.authorized", handleProjectTokens(db)))
+	apiMux.HandleFunc("DELETE /v1/projects/{projectName}/tokens/{tokenID}", requireCriticalReauth(cfg, db, "project.token_revoke.authorized", handleProjectTokens(db)))
 	apiMux.HandleFunc("GET /v1/projects/{projectName}/settings", handleProjectSettings(settingsService))
 	apiMux.HandleFunc("PUT /v1/projects/{projectName}/settings", requireCriticalReauth(cfg, db, "project_settings.authorized", handleProjectSettings(settingsService)))
 	apiMux.HandleFunc("GET /v1/projects", handleListProjects(db))
@@ -280,6 +283,16 @@ func newHandlerWithRegistryStore(cfg config, db *sql.DB, enqueuer deploymentEnqu
 
 	mux.HandleFunc("POST /v1/auth/bootstrap", handleBootstrapAuth(cfg, db))
 	mux.HandleFunc("POST /v1/projects/{projectName}/workflows/{workflowName}/runs", handleCreateWorkflowRun(cfg, db, workflowRuns))
+	for _, pattern := range []string{
+		"GET /v1/projects/{projectName}/workflows",
+		"GET /v1/projects/{projectName}/workflows/{workflowName}",
+		"GET /v1/projects/{projectName}/workflow-runs",
+		"GET /v1/projects/{projectName}/workflow-runs/{runID}",
+		"GET /v1/projects/{projectName}/workflow-runs/{runID}/logs",
+		"GET /v1/projects/{projectName}/workflow-runs/{runID}/logs/stream",
+	} {
+		mux.Handle(pattern, workflowReadAuth(cfg, db, apiMux))
+	}
 	mux.Handle("/v1/", authMiddleware(cfg, db, apiMux))
 
 	return withRequestBodyBounds(apiMux, withAuthLimiter(&authLimiter{now: time.Now, auditFailure: func(source string) {

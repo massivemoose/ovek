@@ -2,11 +2,15 @@ package main
 
 import (
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 )
 
 const minSecretScrubLength = 4
+const projectTokenBytes = 85
+
+var projectTokenPattern = regexp.MustCompile(`pat_[0-9a-f]{32}_[0-9a-f]{48}`)
 
 type secretScrubber struct {
 	values []string
@@ -43,7 +47,7 @@ func (scrubber secretScrubber) Scrub(value string) string {
 		value = strings.ReplaceAll(value, secret, "[redacted]")
 	}
 
-	return value
+	return projectTokenPattern.ReplaceAllString(value, "[redacted]")
 }
 
 func (scrubber secretScrubber) Writer(writer io.Writer) *scrubbingWriter {
@@ -62,9 +66,6 @@ type scrubbingWriter struct {
 func (writer *scrubbingWriter) Write(payload []byte) (int, error) {
 	if writer == nil || writer.writer == nil {
 		return len(payload), nil
-	}
-	if len(writer.scrubber.values) == 0 {
-		return writer.writer.Write(payload)
 	}
 
 	writer.tail += string(payload)
@@ -86,6 +87,14 @@ func (writer *scrubbingWriter) flush(final bool) error {
 			break
 		}
 
+		if !final && len(writer.tail) < projectTokenBytes && (strings.HasPrefix("pat_", writer.tail) || strings.HasPrefix(writer.tail, "pat_")) {
+			break
+		}
+		if len(writer.tail) >= projectTokenBytes && strings.HasPrefix(writer.tail, "pat_") && projectTokenPattern.MatchString(writer.tail[:projectTokenBytes]) {
+			output.WriteString("[redacted]")
+			writer.tail = writer.tail[projectTokenBytes:]
+			continue
+		}
 		matched := ""
 		// ponytail: project secret sets are small; use a multi-pattern matcher only if profiling proves necessary.
 		for _, secret := range writer.scrubber.values {
