@@ -147,3 +147,5 @@ export async function triggerWorkflow(
   return run.id;
 }
 ```
+
+For a server-side dashboard that also reads workflow status and logs, use [project application tokens](project-app-tokens.md) with explicit read and named-run scopes.

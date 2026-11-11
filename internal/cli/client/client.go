@@ -1161,3 +1161,62 @@ func (client *Client) SetProjectSettings(ctx context.Context, project string, bo
 	err = decodeJSONResponse(response.Body, &settings)
 	return settings, err
 }
+
+func (client *Client) CreateProjectToken(ctx context.Context, projectName string, requestBody brainapi.CreateProjectTokenRequest) (brainapi.CreateProjectTokenResponse, error) {
+	payload, err := json.Marshal(requestBody)
+	if err != nil {
+		return brainapi.CreateProjectTokenResponse{}, fmt.Errorf("marshal project token request: %w", err)
+	}
+
+	request, err := client.newRequest(ctx, http.MethodPost, brainapi.ProjectTokensPath(projectName), bytes.NewReader(payload))
+	if err != nil {
+		return brainapi.CreateProjectTokenResponse{}, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+
+	response, err := client.httpClient.Do(request)
+	if err != nil {
+		return brainapi.CreateProjectTokenResponse{}, err
+	}
+	defer response.Body.Close()
+
+	if err := decodeAPIError(response); err != nil {
+		return brainapi.CreateProjectTokenResponse{}, err
+	}
+
+	var token brainapi.CreateProjectTokenResponse
+	if err := decodeJSONResponse(response.Body, &token); err != nil {
+		return brainapi.CreateProjectTokenResponse{}, fmt.Errorf("decode project token response: %w", err)
+	}
+
+	return token, nil
+}
+
+func (client *Client) ListProjectTokens(ctx context.Context, projectName string) ([]brainapi.ProjectTokenSummary, error) {
+	responseBody, err := client.getJSON(ctx, brainapi.ProjectTokensPath(projectName))
+	if err != nil {
+		return nil, err
+	}
+
+	var tokens []brainapi.ProjectTokenSummary
+	if err := json.Unmarshal(responseBody, &tokens); err != nil {
+		return nil, fmt.Errorf("decode project tokens response: %w", err)
+	}
+
+	return tokens, nil
+}
+
+func (client *Client) DeleteProjectToken(ctx context.Context, projectName string, tokenID string) error {
+	request, err := client.newRequest(ctx, http.MethodDelete, brainapi.ProjectTokenPath(projectName, tokenID), nil)
+	if err != nil {
+		return err
+	}
+
+	response, err := client.httpClient.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+
+	return decodeAPIError(response)
+}

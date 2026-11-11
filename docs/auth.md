@@ -135,3 +135,5 @@ tunnel destination to 8081.
 The production VPS stack always runs Brain in production auth mode and does not pass the development `BRAIN_API_KEY`. It also disables Traefik's insecure API/dashboard and does not publish dashboard port 8080. Development auth and the local Traefik dashboard remain limited to the local and legacy builder compose stacks.
 
 Do not expose Brain directly on the public internet without TLS and a deliberate domain configuration. The next TLS/domain stack is scoped in [tls-domain-design.md](tls-domain-design.md).
+
+Project-scoped server-side dashboard credentials use `X-Ovek-Project-Token`; see [project application tokens](project-app-tokens.md) for explicit workflow scopes, lifecycle and restrictions. Supply one credential type per request.

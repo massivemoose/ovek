@@ -23,11 +23,14 @@ func newProjectCommand(stdout io.Writer, store *config.Store, prompts prompter) 
 	return &projectCommand{stdout, store, prompts}
 }
 func (*projectCommand) Name() string    { return "project" }
-func (*projectCommand) Summary() string { return "Read and change project settings" }
+func (*projectCommand) Summary() string { return "Manage project settings and application tokens" }
 func (*projectCommand) Usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage:\n  ovek project settings get <project>\n  ovek project settings set <project> --database-mode pocketbase|none [--create]")
+	fmt.Fprintln(w, "Usage:\n  ovek project settings get <project>\n  ovek project settings set <project> --database-mode pocketbase|none [--create]\n  ovek project token create <project> --label <label> --scopes workflow:read,workflow:run:<name>\n  ovek project token list <project>\n  ovek project token rm <project> <token-id>")
 }
 func (cmd *projectCommand) Run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "token" {
+		return cmd.runToken(ctx, args[1:])
+	}
 	if len(args) < 2 || args[0] != "settings" {
 		return command.ErrUsage
 	}
