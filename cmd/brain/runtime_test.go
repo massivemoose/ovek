@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -385,9 +387,22 @@ func TestPodmanServiceImagePullerSendsRegistryCredentials(t *testing.T) {
 	}
 
 	request := <-requests
-	if request.URL.Query().Get("credentials") != "octo:secret-token" {
-		t.Fatalf("expected credentials query to be set, got %q", request.URL.Query().Get("credentials"))
+	if request.URL.Query().Has("credentials") || strings.Contains(request.URL.String(), "secret-token") {
+		t.Fatal("credentials must not appear in the request URL")
 	}
+	encoded := request.Header.Get("X-Registry-Auth")
+	payload, err := base64.URLEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal("missing or malformed registry auth header")
+	}
+	var auth map[string]string
+	if err := json.Unmarshal(payload, &auth); err != nil {
+		t.Fatal(err)
+	}
+	if auth["username"] != "octo" || auth["password"] != "secret-token" {
+		t.Fatal("incorrect registry auth config")
+	}
+
 }
 
 func TestPodmanServiceImagePullerRedactsRegistryCredentialsFromErrors(t *testing.T) {
@@ -671,4 +686,20 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return fn(r)
+}
+
+func TestPodmanServiceImagePullerRedactsEncodedAuthHeader(t *testing.T) {
+	credential := &registryCredentialSecret{Host: "registry.example", Username: "fixture", Password: "header-sentinel-password"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "echoed header "+r.Header.Get("X-Registry-Auth"), http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	puller, err := newPodmanImagePuller(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = puller.PullImage(context.Background(), "registry.example/private:test", false, credential)
+	if err == nil || strings.Contains(err.Error(), registryCredentialAuthHeader(credential)) || strings.Contains(err.Error(), credential.Password) {
+		t.Fatal("auth header was not scrubbed")
+	}
 }

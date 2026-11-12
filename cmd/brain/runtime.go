@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -345,14 +346,15 @@ func (puller *podmanServiceImagePuller) PullImage(ctx context.Context, imageRef 
 	if registryInsecure {
 		query.Set("tlsVerify", "false")
 	}
-	if credential != nil {
-		query.Set("credentials", credential.Username+":"+credential.Password)
-	}
 	endpoint.RawQuery = query.Encode()
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), nil)
 	if err != nil {
 		return fmt.Errorf("build podman image pull request: %w", err)
+	}
+
+	if credential != nil {
+		request.Header.Set("X-Registry-Auth", registryCredentialAuthHeader(credential))
 	}
 
 	response, err := puller.client.Do(request)
@@ -385,12 +387,19 @@ func (puller *podmanServiceImagePuller) PullImage(ctx context.Context, imageRef 
 	return nil
 }
 
+func registryCredentialAuthHeader(credential *registryCredentialSecret) string {
+	payload, _ := json.Marshal(map[string]string{"username": credential.Username, "password": credential.Password, "email": "", "serveraddress": credential.Host})
+	return base64.URLEncoding.EncodeToString(payload)
+}
+
 func sanitizeRegistryCredentialMessage(message string, credential *registryCredentialSecret) string {
 	if credential == nil {
 		return message
 	}
 
 	replacements := []string{
+		registryCredentialAuthHeader(credential),
+		base64.StdEncoding.EncodeToString([]byte(credential.Username + ":" + credential.Password)),
 		credential.Username + ":" + credential.Password,
 		url.QueryEscape(credential.Username + ":" + credential.Password),
 		credential.Password,
