@@ -8,7 +8,7 @@ ovek run <project> <capsule-ref>
 
 ## Runtime Model
 
-Brain is the control plane that runs on the VPS. It receives CLI/API requests, stores project state, pulls capsule images through Podman, creates app containers, creates managed per-project PocketBase sidecars, writes Traefik routing config, injects env/secrets, waits for readiness, streams logs, and cleans up managed resources.
+Brain is the control plane that runs on the VPS. It receives CLI/API requests, stores project state, pulls capsule images through Podman, creates app containers, optionally creates managed per-project PocketBase sidecars, writes Traefik routing config, injects env/secrets, waits for readiness, streams logs, and cleans up managed resources.
 
 The VPS runtime is Podman-first. Ovek uses Podman as the supported runtime path for the public MVP. Docker can still be used by users or CI systems to build OCI images before publishing them, but Docker is not a supported Ovek runtime.
 
@@ -139,7 +139,7 @@ services that restart only containers with the `always` policy.
 
 ## Managed Data
 
-PocketBase is managed per project for the MVP. `ovek db init <project> --app-secrets` creates or verifies the sidecar, initializes app-facing credentials, and stores those credentials as normal project env/secrets for the next capsule run.
+PocketBase is managed per project by default; projects may explicitly select database mode `none` before deployment. None-mode apps/workflows receive no PocketBase sidecar, credentials or `POCKETBASE_URL`. `ovek db init <project> --app-secrets` creates or verifies the sidecar, initializes app-facing credentials, and stores those credentials as normal project env/secrets for the next capsule run.
 
 Shared or external databases remain future capabilities. PostgreSQL can be added later as a separate managed database mode.
 
@@ -148,3 +148,15 @@ Shared or external databases remain future capabilities. PostgreSQL can be added
 The legacy source-build path remains an internal regression surface for local dogfood and larger-host experiments, but it is not public MVP guidance and should not shape the tiny-VPS install path.
 
 Build helpers should eventually live in local CLI workflows, CI actions, or a hosted builder that produces OCI capsule refs for `ovek run`. Heavy builds should not run on the tiny VPS by default.
+
+## Shared state and dashboard workflows
+
+Apps and workflows bind the same project data directory at `OVEK_PROJECT_DATA_DIR`, with non-root UID/GID 65532 ownership and shared Podman labeling. Payloads use a separate private read-only mount; app containers never receive the payload directory. See [shared data](project-data.md) for host/container path mapping, permissions and retained-data behavior. Sharing storage does not provide application locking or external-operation reconciliation.
+
+Workflow definitions store command/argv, an IANA timezone (default UTC) and an optional timeout. Admissions snapshot command/argv and the resolved positive execution budget. Queue time and provisioning precede the execution timer; cleanup has its own bound. Cron skips missing civil times, may fire twice in repeated times and does not backfill downtime. Existing durable queues survive schedule changes. See [async workflows](async-workflows.md).
+
+Hashed project application tokens grant project-wide workflow reads and/or explicitly named API triggers. Creation/revocation use owner authentication and critical reauth. Reads reuse project/run ownership checks; triggers reuse transactional queue/idempotency/snapshots and recheck revocation inside admission. Header ambiguity is rejected and auth failures share the existing limiter. Tokens stay in dashboard backend secrets; application user/origin authorization remains the dashboard's responsibility. See [project tokens](project-app-tokens.md).
+
+Initial runtime qualification targets Linux/amd64 with rootful Podman. ARM64 and other runtime engines require independent acceptance. [Combined hosting acceptance](podman-testing.md#combined-hosting-acceptance) distinguishes restart-only CI proof from actual host reboot, public TLS and release-artifact qualification.
+
+Deployment preparation keeps the prior app alive. The worker commits the ready candidate as current before removing the superseded app; preparation or promotion failure cleans up only the candidate with a separate bounded context. Routing failures retain the superseded app. Post-commit cleanup failures are recorded in job logs and leave the promoted app current; operators must reconcile the leftover container. Superseded-container cleanup can complete just after the job reports successful promotion.

@@ -281,3 +281,19 @@ Changing the public setting reconciles and replaces the prior routes on restart.
 
 See the [Traefik ACME documentation](https://doc.traefik.io/traefik/v3.4/https/acme/)
 for certificate resolver, staging CA and storage-permission details.
+
+## No-database dashboard with scheduled workflows
+
+Use the existing SSH tunnel and authenticated owner CLI profile. Substitute real immutable image references and a measured application timeout for these placeholders.
+
+1. `ovek project settings set dashboard --database-mode none --create`
+2. `ovek run dashboard <CAPSULE_DIGEST>`
+3. `ovek workflow set dashboard daily --image <WORKFLOW_DIGEST> --schedule '0 9 * * 1-5' --timezone America/New_York --timeout <MEASURED_TIMEOUT>`
+4. `ovek project token create dashboard --label dashboard --scopes workflow:read,workflow:run:daily`
+5. `ovek secret set dashboard DASHBOARD_TOKEN`
+6. `ovek run dashboard <CAPSULE_DIGEST>`
+7. `ovek workflow status dashboard daily`
+
+Paste the one-time token into the secret prompt in step 5; the replacement in step 6 adopts the new secret. Keep it in the dashboard backend, never browser code. Apps receive private `OVEK_BRAIN_URL`. Store shared SQLite/files under `OVEK_PROJECT_DATA_DIR`; workflows use the same directory and must implement their own locking/freshness checks. The timeout includes runtime overhead and does not itself confirm cancellation of external effects. See [shared data](project-data.md), [workflow execution](async-workflows.md) and [project tokens](project-app-tokens.md).
+
+Initial hosting qualification is Linux/amd64 with rootful Podman. Use [combined hosting acceptance](podman-testing.md#combined-hosting-acceptance) on a disposable test box before accepting a candidate. That drill never sends trading orders and is separate from production artifact, TLS and recovery qualification.

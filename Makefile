@@ -100,3 +100,7 @@ podman-linux-down:
 .PHONY: podman-linux-builder-down
 podman-linux-builder-down:
 	sudo podman compose -f podman-compose.builder.yml down -v --remove-orphans
+
+.PHONY: podman-linux-hosting-acceptance
+podman-linux-hosting-acceptance:
+	sudo --preserve-env=PATH python3 scripts/podman-hosting-acceptance.py restart

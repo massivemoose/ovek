@@ -100,7 +100,19 @@ Use this checklist before asking public MVP users for feedback on Ovek's capsule
 
 ## Known Limitations
 
-- TLS and real domain automation are not part of this MVP trial; the documented VPS path uses an SSH tunnel and `.localhost` hostnames.
+- Public app HTTPS uses a configured base domain and Traefik ACME; Brain administration remains private through SSH forwarding. Certificate issuance, external isolation and renewal must be verified on the actual candidate.
 - Automated backups and restore flows are not implemented yet.
 - Private source repos are still handled outside Ovek; users build and push OCI images locally or in CI, then give Ovek image pull access.
 - The legacy source-build path remains an internal regression surface, not public MVP guidance.
+
+## Combined hosting release evidence
+
+- [ ] Linux/amd64 combined hosting acceptance passes with real non-root app/workflow data sharing, literal argv/read-only payloads, private Brain triggers and scoped tokens.
+- [ ] Synthetic authenticated-registry capsule/workflow pulls succeed; removing credentials fails clearly and preserves the healthy app without exposing credentials.
+- [ ] Required public package pulls and actual PocketBase signup write pass. Missing packages are failures, never accepted skips.
+- [ ] Failed deployment retains the previous app; replacement, workflow timeout/cleanup, revocation and retained data pass.
+- [ ] The prepare/reboot/resume drill records changed host boot ID and unchanged workflow history. Restart-only CI does not satisfy this item.
+- [ ] Exact source/artifact/digest, private/public production registry access, external trusted HTTPS/isolation and restore/rollback evidence are recorded separately.
+- [ ] Actual application execution/cancellation budget, freshness checks and duplicate prevention are validated before enabling consequential schedules.
+
+Use [the hosting acceptance commands](podman-testing.md#combined-hosting-acceptance). The initial supported architecture claim is Linux/amd64; ARM64 is unqualified.

@@ -6,7 +6,7 @@ Ovek is a lightweight app capsule runtime for your VPS. Build an OCI image outsi
 ovek run <project> <capsule-ref>
 ```
 
-Brain is the small control plane that runs on the VPS. It pulls capsule images through Podman, starts app containers, creates per-project PocketBase sidecars, manages routing through Traefik, injects project env/secrets, waits for readiness, streams logs, and cleans up managed runtime resources.
+Brain is the small control plane that runs on the VPS. It pulls capsule images through Podman, starts app containers, optionally creates per-project PocketBase sidecars, manages routing through Traefik, injects project env/secrets, waits for readiness, streams logs, and cleans up managed runtime resources.
 
 ## Capsule Runtime Flow
 
@@ -132,3 +132,11 @@ See [docs/podman-testing.md](docs/podman-testing.md) for the full Mac VM and Lin
 ## Current MVP Shape
 
 Ovek's public path is app capsules on Podman. The MVP is intentionally focused on prebuilt OCI images plus a tiny VPS runtime.
+
+## Dashboard and workflow hosting
+
+The first launch target is **Linux/amd64 with rootful Podman**. ARM64 is not qualified by cross-compilation alone.
+
+Apps can use PocketBase (the default), or select `none` before deployment with `ovek project settings set <project> --database-mode none --create`. Apps and workflows share persistent project data through `OVEK_PROJECT_DATA_DIR`; use it for SQLite and files. Workflows support saved command/argument overrides, IANA schedule timezones and per-run execution budgets. Server-side dashboards can read workflows and trigger named jobs using project tokens instead of owner keys.
+
+See [shared data](docs/project-data.md), [async workflows](docs/async-workflows.md), [project tokens](docs/project-app-tokens.md), [public HTTPS/private administration](docs/tls-domain-design.md) and [combined Linux hosting acceptance](docs/podman-testing.md#combined-hosting-acceptance).

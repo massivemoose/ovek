@@ -1,42 +1,13 @@
-# TLS And Domain Automation Design
+# Public app HTTPS and private administration
 
-This note scopes the next stack after launch hardening. It does not implement TLS automation yet.
+Ovek implements one public base domain per installation. With `OVEK_PUBLIC_BASE_DOMAIN=apps.example.com` and `OVEK_PUBLIC_APPS_ENABLED=true`, project `dashboard` uses `https://dashboard.apps.example.com`. Point both the base-domain and wildcard app DNS records at the VPS. Project names `brain` and `traefik` are reserved for public hosting.
 
-## Goal
+Traefik serves apps on ports 80/443, redirects app HTTP to HTTPS and uses ACME HTTP-01 on port 80. DNS wildcard records do not request wildcard certificates: each app receives its own certificate. Public custom domains and DNS-01 are not implemented.
 
-Move the public VPS flow beyond SSH tunnels and `.localhost` hostnames while preserving Ovek's simple project routing model.
+`OVEK_ACME_STAGING=true` selects the staging CA and `acme-staging.json`; `false` selects the production CA and `acme.json`. Both persist under `/var/lib/ovek/traefik/acme/` with directory mode 0700 and file mode 0600. Only the selected store is loaded under resolver `ovek`, preventing a staging certificate from masking a production certificate. `OVEK_ACME_EMAIL` is an optional certificate-account contact, unrelated to Ovek login/password recovery.
 
-The target user experience should be:
+Brain stays private on server loopback port 8081. `OVEK_PUBLIC_BRAIN_ENABLED` must remain false; public Brain routing is rejected. Public Traefik has no Brain router, including for spoofed `Host: brain.localhost` requests. Administer Brain through SSH forwarding. Dashboard backends use private container networking and scoped [project tokens](project-app-tokens.md); browsers never receive Brain credentials.
 
-1. point a domain or wildcard DNS record at the VPS
-2. configure Ovek's public domain once
-3. run a capsule
-4. reach the app at a stable HTTPS project hostname
+With public apps disabled, app routes use the private `localweb` listener on server loopback port 8082. Reconciliation replaces routes when the hosting mode changes. API/CLI app URLs use this same hosting configuration.
 
-## Proposed Direction
-
-Use Traefik's ACME support as the first TLS automation path. The initial domain model should be host-level and simple:
-
-- one base domain per Ovek install, such as `apps.example.com`
-- project hostnames under that base domain, such as `signup-demo.apps.example.com`
-- Brain remains reachable at a reserved hostname, such as `brain.apps.example.com`
-
-HTTP-01 should be the first certificate challenge to support because it keeps setup understandable for a single VPS with ports `80` and `443` open. DNS-01 and wildcard certificates can follow later if the project needs wildcard-only DNS or private-network issuance.
-
-## Brain And CLI Shape
-
-The next implementation should add one host-level domain configuration path rather than per-project domain management:
-
-- installer/env config for the base domain and ACME email
-- Traefik static config for HTTP-to-HTTPS redirect and ACME storage
-- generated dynamic routers that use project hostnames under the configured base domain
-- CLI/docs updates that show the public HTTPS URL after `ovek run`
-
-The SSH tunnel trial should remain documented as the safe first dogfood path. TLS/domain automation should become the normal public sharing path after it is validated on a fresh VPS.
-
-## Open Questions For Implementation
-
-- Where should ACME storage live under `/var/lib/ovek`, and what permissions should the installer enforce?
-- Should Brain reject domain automation if ports `80` or `443` are already occupied?
-- Should the first implementation support custom per-project hostnames, or reserve that for a later domain-management stack?
-- Should Ovek expose a read-only `ovek domains status` command, or keep domain state in install/preflight docs for v1?
+Follow the numbered commands in [the VPS trial](vps-trial.md#public-https-apps). Prove the actual hostname, trusted certificate, redirects and external Brain isolation for each installed candidate. Local Podman acceptance alone does not certify public HTTPS or renewal behavior.
