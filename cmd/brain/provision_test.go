@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestManagedDeploymentProcessorEnsuresPocketBaseAfterBuild(t *testing.T) {
@@ -259,6 +260,9 @@ func TestManagedDeploymentProcessorReturnsReadinessFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected readiness failure")
 	}
+	if provisioner.removeCalls != 1 || provisioner.removedDeployments[0].ID != "job-123" {
+		t.Fatal("failed candidate was not removed without touching current deployment")
+	}
 	if err.Error() != "wait for app readiness: timed out waiting for port" {
 		t.Fatalf("expected readiness error %q, got %q", "wait for app readiness: timed out waiting for port", err.Error())
 	}
@@ -389,6 +393,12 @@ func TestManagedDeploymentProcessorRemovesSupersededAppAfterReadiness(t *testing
 	if result.SupersededDeploymentID != "dep-old" {
 		t.Fatalf("expected superseded deployment ID %q, got %q", "dep-old", result.SupersededDeploymentID)
 	}
+	if provisioner.removeCalls != 0 {
+		t.Fatal("old app removed before promotion commit")
+	}
+	if err := processor.FinalizeDeployment(context.Background(), job{ID: "job-123", ProjectName: "demo-app"}, result); err != nil {
+		t.Fatal(err)
+	}
 	if provisioner.removeCalls != 1 {
 		t.Fatalf("expected superseded app removal to be called once, got %d calls", provisioner.removeCalls)
 	}
@@ -431,26 +441,18 @@ func TestManagedDeploymentProcessorReturnsSupersededAppRemovalFailure(t *testing
 		ID:          "job-123",
 		ProjectName: "demo-app",
 	})
-	if err == nil {
-		t.Fatal("expected superseded app removal failure")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err.Error() != "remove superseded app container \"ovek-demo-app-app-dep-old\": stop failed" {
-		t.Fatalf("expected superseded app removal error, got %q", err.Error())
+	if provisioner.removeCalls != 0 {
+		t.Fatal("removed old app before commit")
 	}
-	if result.SupersededDeploymentID != "" {
-		t.Fatalf("expected superseded deployment ID to remain unset on failure, got %q", result.SupersededDeploymentID)
+	err = processor.FinalizeDeployment(context.Background(), job{ID: "job-123", ProjectName: "demo-app"}, result)
+	if err == nil || !strings.Contains(err.Error(), "stop failed") {
+		t.Fatal("missing cleanup failure", err)
 	}
-	if provisioner.removeCalls != 2 {
-		t.Fatalf("expected old app removal plus rollback removal, got %d calls", provisioner.removeCalls)
-	}
-	if got := len(provisioner.removedDeployments); got != 2 {
-		t.Fatalf("expected 2 removed deployment records, got %d", got)
-	}
-	if provisioner.removedDeployments[0].ID != "dep-old" {
-		t.Fatalf("expected first removed deployment ID %q, got %q", "dep-old", provisioner.removedDeployments[0].ID)
-	}
-	if provisioner.removedDeployments[1].ID != "job-123" {
-		t.Fatalf("expected rollback deployment ID %q, got %q", "job-123", provisioner.removedDeployments[1].ID)
+	if result.SupersededDeploymentID != "dep-old" || provisioner.removeCalls != 1 || provisioner.removedDeployments[0].ID != "dep-old" {
+		t.Fatal("committed candidate was rolled back or old cleanup was not attempted")
 	}
 }
 
@@ -559,5 +561,35 @@ func seedCurrentDeployment(t *testing.T, db *sql.DB, deployment deploymentRecord
 	}
 	if err := syncProjectStatus(db, deployment.ProjectName); err != nil {
 		t.Fatalf("expected project status seed to succeed, got error: %v", err)
+	}
+}
+
+type cancellingAppProvisioner struct {
+	*fakeProjectProvisioner
+	cancel           context.CancelFunc
+	cleanupContextOK bool
+}
+
+func (p *cancellingAppProvisioner) WaitForProjectAppReady(context.Context, job) error {
+	p.cancel()
+	return context.Canceled
+}
+func (p *cancellingAppProvisioner) RemoveProjectApp(ctx context.Context, d deploymentRecord) error {
+	deadline, ok := ctx.Deadline()
+	p.cleanupContextOK = ctx.Err() == nil && ok && time.Until(deadline) > 0 && time.Until(deadline) <= 10*time.Second
+	return p.fakeProjectProvisioner.RemoveProjectApp(ctx, d)
+}
+func TestManagedDeploymentProcessorCleansCandidateAfterCancellation(t *testing.T) {
+	db := newTestDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := &cancellingAppProvisioner{fakeProjectProvisioner: &fakeProjectProvisioner{}, cancel: cancel}
+	builder := processorFunc(func(context.Context, job) (deploymentResult, error) {
+		return deploymentResult{ImageRef: "fixture:test", LogPath: filepath.Join(t.TempDir(), "job.log")}, nil
+	})
+	processor := newManagedDeploymentProcessor(db, builder, p, "/synthetic", defaultPocketBaseImage)
+	_, err := processor.Process(ctx, job{ID: "cancelled", ProjectName: "demo"})
+	if !errors.Is(err, context.Canceled) || !p.cleanupContextOK || p.removeCalls != 1 {
+		t.Fatalf("cancelled candidate leaked: %v %t %d", err, p.cleanupContextOK, p.removeCalls)
 	}
 }

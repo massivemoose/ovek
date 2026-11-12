@@ -118,6 +118,9 @@ func TestProjectDataPodmanAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 		seedCurrentDeployment(t, db, deploymentRecord{ID: id, ProjectName: project, ImageRef: image, AppContainerName: result.AppContainerName, NetworkName: result.NetworkName, Status: deploymentStatusSucceeded, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+		if err := processor.FinalizeDeployment(ctx, job{ID: id, ProjectName: project}, result); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, project := range []string{"h03-shared", "h03-other"} {
 		if _, err := settings.Set(ctx, project, brainapi.SetProjectSettingsRequest{DatabaseMode: "none", Create: true}, "acceptance"); err != nil {

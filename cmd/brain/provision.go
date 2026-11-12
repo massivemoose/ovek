@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/massivemoose/ovek/internal/brainapi"
 )
@@ -84,14 +86,14 @@ func (processor managedDeploymentProcessor) Process(ctx context.Context, job job
 	}
 	appendJobLogLine(result.LogPath, "lifecycle: starting app container", result.LogScrubber)
 	if _, err := processor.provisioner.EnsureProjectApp(ctx, job, result.ImageRef, processor.appRuntimeEnv(runtimeConfig.Env)); err != nil {
-		return result, fmt.Errorf("ensure app container: %w", err)
+		return result, processor.cleanupFailedApp(ctx, job, fmt.Errorf("ensure app container: %w", err))
 	}
 	if err := updateJobPhase(processor.db, job.ID, jobPhaseWaitingForReadiness); err != nil {
-		return result, err
+		return result, processor.cleanupFailedApp(ctx, job, err)
 	}
 	appendJobLogLine(result.LogPath, "lifecycle: waiting for app readiness", result.LogScrubber)
 	if err := processor.provisioner.WaitForProjectAppReady(ctx, job); err != nil {
-		return result, fmt.Errorf("wait for app readiness: %w", err)
+		return result, processor.cleanupFailedApp(ctx, job, fmt.Errorf("wait for app readiness: %w", err))
 	}
 	appendJobLogLine(result.LogPath, "lifecycle: app ready", result.LogScrubber)
 
@@ -102,35 +104,16 @@ func (processor managedDeploymentProcessor) Process(ctx context.Context, job job
 	}
 
 	if err := updateJobPhase(processor.db, job.ID, jobPhasePromoting); err != nil {
-		return result, err
+		return result, processor.cleanupFailedApp(ctx, job, err)
 	}
 	appendJobLogLine(result.LogPath, "lifecycle: checking current deployment", result.LogScrubber)
 	currentDeployment, found, err := getProjectCurrentDeployment(processor.db, job.ProjectName)
 	if err != nil {
-		return result, fmt.Errorf("load current deployment: %w", err)
+		return result, processor.cleanupFailedApp(ctx, job, fmt.Errorf("load current deployment: %w", err))
 	}
 	if !found || currentDeployment.ID == job.ID {
 		appendJobLogLine(result.LogPath, "lifecycle: runtime promotion prepared", result.LogScrubber)
 		return result, nil
-	}
-	if currentDeployment.AppContainerName == result.AppContainerName {
-		result.SupersededDeploymentID = currentDeployment.ID
-		appendJobLogLine(result.LogPath, "lifecycle: runtime promotion prepared", result.LogScrubber)
-		return result, nil
-	}
-	appendJobLogLine(result.LogPath, "lifecycle: removing superseded app "+currentDeployment.ID, result.LogScrubber)
-	if err := processor.provisioner.RemoveProjectApp(ctx, currentDeployment); err != nil {
-		if rollbackErr := processor.removeCurrentJobApp(ctx, job, result); rollbackErr != nil {
-			return result, fmt.Errorf(
-				"remove superseded app container %q: %w; rollback new app container %q: %v",
-				currentDeployment.AppContainerName,
-				err,
-				result.AppContainerName,
-				rollbackErr,
-			)
-		}
-
-		return result, fmt.Errorf("remove superseded app container %q: %w", currentDeployment.AppContainerName, err)
 	}
 
 	result.SupersededDeploymentID = currentDeployment.ID
@@ -164,14 +147,33 @@ func sourceReadyLogLine(job job) string {
 	return "lifecycle: build succeeded"
 }
 
-func (processor managedDeploymentProcessor) removeCurrentJobApp(ctx context.Context, job job, result deploymentResult) error {
-	if result.AppContainerName == "" {
+func (processor managedDeploymentProcessor) cleanupFailedApp(ctx context.Context, job job, cause error) error {
+	// Cancellation must not leave an unpromoted app repeatedly restarting.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := processor.provisioner.RemoveProjectApp(cleanupCtx, deploymentRecord{ID: job.ID, ProjectName: job.ProjectName, AppContainerName: appContainerName(job.ProjectName, job.ID)}); err != nil {
+		return errors.Join(cause, fmt.Errorf("remove failed candidate app: %w", err))
+	}
+	return cause
+}
+
+// Called by the worker only after the current-deployment transaction commits.
+func (processor managedDeploymentProcessor) FinalizeDeployment(ctx context.Context, current job, result deploymentResult) error {
+	if result.SupersededDeploymentID == "" || result.SupersededDeploymentID == current.ID {
 		return nil
 	}
-
-	return processor.provisioner.RemoveProjectApp(ctx, deploymentRecord{
-		ID:               job.ID,
-		ProjectName:      job.ProjectName,
-		AppContainerName: result.AppContainerName,
-	})
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	previous := deploymentRecord{ID: result.SupersededDeploymentID, ProjectName: current.ProjectName}
+	if err := processor.db.QueryRowContext(cleanupCtx, `SELECT app_container_name FROM deployments WHERE project_name=? AND id=?`, previous.ProjectName, previous.ID).Scan(&previous.AppContainerName); err != nil {
+		return err
+	}
+	if previous.AppContainerName == result.AppContainerName {
+		return nil
+	}
+	appendJobLogLine(result.LogPath, "lifecycle: removing superseded app "+previous.ID, result.LogScrubber)
+	return processor.provisioner.RemoveProjectApp(cleanupCtx, previous)
+}
+func (processor managedDeploymentProcessor) RollbackDeployment(ctx context.Context, current job) error {
+	return processor.cleanupFailedApp(ctx, current, nil)
 }

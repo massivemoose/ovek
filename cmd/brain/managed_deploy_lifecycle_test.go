@@ -205,9 +205,10 @@ func TestManagedDeploymentLifecycleKeepsCurrentRuntimeWhenReadinessFails(t *test
 	if got := getProjectStatus(t, db, createdJob.ProjectName); got != projectStatusRunning {
 		t.Fatalf("expected project status %q, got %q", projectStatusRunning, got)
 	}
-	if provisioner.removeCalls != 0 {
-		t.Fatalf("expected no superseded runtime removal, got %d calls", provisioner.removeCalls)
+	if provisioner.removeCalls != 1 || provisioner.removedDeployments[0].ID != createdJob.ID {
+		t.Fatal("failed candidate leaked or prior runtime removed")
 	}
+
 	assertDeploymentMissing(t, db, createdJob.ID)
 }
 
@@ -247,6 +248,8 @@ func TestManagedDeploymentLifecycleSupersedesExistingRuntime(t *testing.T) {
 
 	manager.Enqueue(createdJob.ID)
 	waitForJobStatus(t, db, createdJob.ID, jobStatusSucceeded)
+	cancel()
+	<-manager.done
 
 	if got := getDeploymentRecord(t, db, "dep-current").Status; got != deploymentStatusSuperseded {
 		t.Fatalf("expected previous deployment status %q, got %q", deploymentStatusSuperseded, got)

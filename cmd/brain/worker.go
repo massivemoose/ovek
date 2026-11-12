@@ -36,6 +36,11 @@ type deploymentProcessor interface {
 	Process(ctx context.Context, job job) (deploymentResult, error)
 }
 
+type deploymentLifecycle interface {
+	FinalizeDeployment(context.Context, job, deploymentResult) error
+	RollbackDeployment(context.Context, job) error
+}
+
 type jobManager struct {
 	executionContext context.Context
 	done             chan struct{}
@@ -139,6 +144,11 @@ func (manager *jobManager) processClaimedJob(ctx context.Context, jobID string) 
 	if err := markJobSucceeded(manager.db, job, finishedAt, result); err != nil {
 		log.Printf("failed to mark job %s as succeeded: %v", jobID, err)
 		promotionErr := "promotion state update failed: " + err.Error()
+		if lifecycle, ok := manager.processor.(deploymentLifecycle); ok {
+			if cleanupErr := lifecycle.RollbackDeployment(ctx, job); cleanupErr != nil {
+				promotionErr += "; " + cleanupErr.Error()
+			}
+		}
 		appendJobLogError(result.LogPath, promotionErr, result.LogScrubber)
 		if updateErr := markJobFailed(manager.db, jobID, finishedAt, promotionErr, result); updateErr != nil {
 			log.Printf("failed to mark job %s as failed after promotion update error: %v", jobID, updateErr)
@@ -148,10 +158,19 @@ func (manager *jobManager) processClaimedJob(ctx context.Context, jobID string) 
 	appendJobLogLine(result.LogPath, "lifecycle: deployment promoted", result.LogScrubber)
 	if manager.ingress != nil {
 		if err := manager.ingress.SyncProject(ctx, job.ProjectName); err != nil {
-			log.Printf("warning: failed to sync ingress for project %q after job %s: %v", job.ProjectName, jobID, err)
+			log.Printf("warning: failed to sync ingress for project %q after job %s: %v; retaining superseded app", job.ProjectName, jobID, err)
+			return
 		}
 	}
 
+	if lifecycle, ok := manager.processor.(deploymentLifecycle); ok {
+		if err := lifecycle.FinalizeDeployment(ctx, job, result); err != nil {
+			message := "deployment promoted; superseded app cleanup unconfirmed: " + boundedDiagnostic(err.Error(), maxDiagnosticBytes)
+			appendJobLogError(result.LogPath, message, result.LogScrubber)
+			log.Printf("project=%s job=%s %s", job.ProjectName, job.ID, result.LogScrubber.Scrub(message))
+			return
+		}
+	}
 	manager.cleanupSupersededDeploymentImage(ctx, job.ProjectName, result.SupersededDeploymentID)
 }
 

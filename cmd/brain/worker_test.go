@@ -969,3 +969,37 @@ func TestJobManagerPromotionRespectsProjectDatabaseMode(t *testing.T) {
 		})
 	}
 }
+
+func TestJobManagerPromotionFailureKeepsPriorAppAndRollsBackCandidate(t *testing.T) {
+	db := newTestDB(t)
+	seedCurrentDeployment(t, db, deploymentRecord{ID: "previous", ProjectName: "demo", ImageRef: "previous-image", AppContainerName: "previous-app", NetworkName: "demo-net", PocketBaseContainerName: "demo-pb", Status: deploymentStatusSucceeded, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+	queued, err := createQueuedRunJob(db, "demo", "registry.example/candidate:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provisioner := &fakeProjectProvisioner{}
+	// Invalid promotion metadata forces the transaction to fail after readiness.
+	builder := processorFunc(func(context.Context, job) (deploymentResult, error) {
+		return deploymentResult{LogPath: filepath.Join(t.TempDir(), "candidate.log")}, nil
+	})
+	processor := newManagedDeploymentProcessor(db, builder, provisioner, "/synthetic", defaultPocketBaseImage)
+	manager := newJobManager(db, processor)
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := manager.Start(ctx); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); <-manager.done })
+	manager.Enqueue(queued.ID)
+	failed := waitForJobStatus(t, db, queued.ID, jobStatusFailed)
+	if !strings.Contains(failed.ErrorMessage, "missing image ref") {
+		t.Fatal(failed.ErrorMessage)
+	}
+	previous, found, err := getProjectCurrentDeployment(db, "demo")
+	if err != nil || !found || previous.ID != "previous" {
+		t.Fatal("previous deployment lost", err)
+	}
+	if provisioner.removeCalls != 1 || provisioner.removedDeployments[0].ID != queued.ID {
+		t.Fatal("removed prior app or leaked failed candidate")
+	}
+}
