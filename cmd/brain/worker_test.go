@@ -929,3 +929,43 @@ func waitForArtifactCleanup(t *testing.T, cleaner *fakeRegistryArtifactCleaner, 
 
 	t.Fatalf("expected at least %d cleaned refs, got %#v", wantCount, cleaner.cleanedRefs)
 }
+
+func TestJobManagerPromotionRespectsProjectDatabaseMode(t *testing.T) {
+	for _, mode := range []string{"none", "pocketbase"} {
+		t.Run(mode, func(t *testing.T) {
+			db := newTestDB(t)
+			if err := ensureProject(db, "mode-check", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("UPDATE projects SET database_mode=? WHERE name='mode-check'", mode); err != nil {
+				t.Fatal(err)
+			}
+			queued, err := createQueuedRunJob(db, "mode-check", "registry.example/fixture:test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager := newJobManager(db, processorFunc(func(_ context.Context, current job) (deploymentResult, error) {
+				return deploymentResult{LogPath: filepath.Join(t.TempDir(), "job.log"), ImageRef: current.SourceRef, AppContainerName: appContainerName(current.ProjectName, current.ID), NetworkName: projectNetworkName(current.ProjectName)}, nil
+			}))
+			ctx, cancel := context.WithCancel(context.Background())
+			if err := manager.Start(ctx); err != nil {
+				cancel()
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { cancel(); <-manager.done })
+			manager.Enqueue(queued.ID)
+			if mode == "pocketbase" {
+				failed := waitForJobStatus(t, db, queued.ID, jobStatusFailed)
+				if !strings.Contains(failed.ErrorMessage, "missing PocketBase container name") {
+					t.Fatal(failed.ErrorMessage)
+				}
+			} else {
+				waitForJobStatus(t, db, queued.ID, jobStatusSucceeded)
+				deployment, found, err := getProjectCurrentDeployment(db, "mode-check")
+				if err != nil || !found || deployment.ID != queued.ID || deployment.PocketBaseContainerName != "" {
+					t.Fatalf("none promotion failed: %#v %t %v", deployment, found, err)
+				}
+			}
+		})
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/massivemoose/ovek/internal/brainapi"
 )
 
 const (
@@ -359,7 +361,11 @@ func markJobSucceeded(db *sql.DB, currentJob job, finishedAt string, result depl
 }
 
 func insertSucceededDeployment(tx *sql.Tx, currentJob job, result deploymentResult) error {
-	if err := requireDeploymentMetadata(result); err != nil {
+	var databaseMode string
+	if err := tx.QueryRow(`SELECT database_mode FROM projects WHERE name=?`, currentJob.ProjectName).Scan(&databaseMode); err != nil {
+		return fmt.Errorf("load promotion database mode: %w", err)
+	}
+	if err := requireDeploymentMetadata(result, databaseMode); err != nil {
 		return err
 	}
 
@@ -449,7 +455,7 @@ func getJobProjectName(store projectStatusStore, jobID string) (string, error) {
 	return projectName, nil
 }
 
-func requireDeploymentMetadata(result deploymentResult) error {
+func requireDeploymentMetadata(result deploymentResult, databaseMode string) error {
 	if result.ImageRef == "" {
 		return fmt.Errorf("deployment result is missing image ref")
 	}
@@ -459,7 +465,7 @@ func requireDeploymentMetadata(result deploymentResult) error {
 	if result.NetworkName == "" {
 		return fmt.Errorf("deployment result is missing network name")
 	}
-	if result.PocketBaseContainerName == "" {
+	if databaseMode != brainapi.DatabaseModeNone && result.PocketBaseContainerName == "" {
 		return fmt.Errorf("deployment result is missing PocketBase container name")
 	}
 
