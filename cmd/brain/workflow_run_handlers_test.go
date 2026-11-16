@@ -77,6 +77,74 @@ func TestWorkflowRunAPICreatesListsGetsAndEnqueuesRun(t *testing.T) {
 	}
 }
 
+func TestWorkflowRunListFiltersBeforeLimitingWithProjectIsolation(t *testing.T) {
+	handler, db, _ := newTestWorkflowRunHandler(t, nil)
+	ctx := context.Background()
+	for _, project := range []string{"demo-app", "other"} {
+		for _, name := range []string{"heartbeat", "execution"} {
+			seedWorkflowDefinition(t, db, workflowDefinition{ProjectName: project, Name: name, SourceImageRef: "synthetic", Enabled: true})
+		}
+	}
+	seed := func(project, name, status, stamp string) string {
+		t.Helper()
+		run, err := createWorkflowRunRecord(ctx, db, workflowRun{ProjectName: project, WorkflowName: name, Status: status, TriggerType: workflowRunTriggerAPI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("UPDATE workflow_runs SET created_at = ? WHERE id = ?", stamp, run.ID); err != nil {
+			t.Fatal(err)
+		}
+		return run.ID
+	}
+	terminal := seed("demo-app", "execution", workflowRunStatusFailed, "2026-11-01T00:00:00Z")
+	active := seed("demo-app", "execution", workflowRunStatusRunning, "2026-11-02T00:00:00Z")
+	latest := seed("demo-app", "heartbeat", workflowRunStatusSucceeded, "2026-11-03T00:00:00Z")
+	seed("other", "execution", workflowRunStatusSucceeded, "2026-11-04T00:00:00Z")
+	token, err := createProjectToken(ctx, db, "demo-app", brainapi.CreateProjectTokenRequest{Label: "reader", Scopes: []string{"workflow:read"}}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ query, want string }{
+		{"limit=1", latest}, {"workflow=execution&limit=1", active},
+		{"workflow=execution&terminalOnly=true&limit=1", terminal},
+		{"workflow=missing&limit=1", ""},
+	} {
+		r := httptest.NewRequest("GET", "/v1/projects/demo-app/workflow-runs?"+tc.query, nil)
+		r.Header.Set(headerProjectToken, token.Token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		var runs []brainapi.WorkflowRun
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &runs) != nil {
+			t.Fatalf("list failed: %d", w.Code)
+		}
+		if tc.want == "" {
+			if len(runs) != 0 {
+				t.Fatal("expected empty history")
+			}
+			continue
+		}
+		if len(runs) != 1 || runs[0].ID != tc.want {
+			t.Fatalf("wrong filtered history: %#v", runs)
+		}
+	}
+	for _, query := range []string{"workflow=..", "terminalOnly=garbage"} {
+		r := httptest.NewRequest("GET", "/v1/projects/demo-app/workflow-runs?"+query, nil)
+		r.Header.Set(headerProjectToken, token.Token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 400 {
+			t.Fatalf("accepted invalid query %s: %d", query, w.Code)
+		}
+	}
+	r := httptest.NewRequest("GET", "/v1/projects/other/workflow-runs?workflow=execution&terminalOnly=true&limit=1", nil)
+	r.Header.Set(headerProjectToken, token.Token)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatalf("cross-project query authorized: %d", w.Code)
+	}
+}
+
 func TestWorkflowRunAPIReturnsQueueFull(t *testing.T) {
 	handler, db, _ := newTestWorkflowRunHandler(t, nil)
 	seedWorkflowDefinition(t, db, workflowDefinition{

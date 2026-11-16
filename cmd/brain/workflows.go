@@ -564,16 +564,25 @@ func countActiveWorkflowRuns(ctx context.Context, queryer workflowQueryer, proje
 }
 
 func listWorkflowRuns(ctx context.Context, db *sql.DB, projectName string, limit int) ([]workflowRun, error) {
-	rows, err := db.QueryContext(
-		ctx,
-		`SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout
+	return listFilteredWorkflowRuns(ctx, db, projectName, "", false, limit)
+}
+
+func listFilteredWorkflowRuns(ctx context.Context, db *sql.DB, projectName, workflow string, terminalOnly bool, limit int) ([]workflowRun, error) {
+	query := `SELECT id, project_name, workflow_name, trigger_type, status, config_revision_id, log_path, payload_json, idempotency_key, trigger_token_id, source_image_ref, resolved_repo_digest, runtime_image_id, exit_code, error_message, created_at, started_at, finished_at, command, args_json, timeout
 		 FROM workflow_runs
-		 WHERE project_name = ?
-		 ORDER BY created_at DESC
-		 LIMIT ?`,
-		projectName,
-		limit,
-	)
+		 WHERE project_name = ?`
+	args := []any{projectName}
+	if workflow != "" {
+		query += " AND workflow_name = ?"
+		args = append(args, workflow)
+	}
+	if terminalOnly {
+		query += " AND status IN (?, ?, ?, ?, ?)"
+		args = append(args, workflowRunStatusSucceeded, workflowRunStatusFailed, workflowRunStatusSkipped, workflowRunStatusCanceled, workflowRunStatusTimedOut)
+	}
+	query += " ORDER BY created_at DESC, id DESC LIMIT ?"
+	args = append(args, limit)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list workflow runs: %w", err)
 	}

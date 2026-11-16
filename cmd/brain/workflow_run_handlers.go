@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -195,6 +196,19 @@ func handleListWorkflowRuns(db *sql.DB) http.HandlerFunc {
 			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidLimit, "limit must be a positive integer")
 			return
 		}
+		workflow := r.URL.Query().Get("workflow")
+		if workflow != "" && !isValidWorkflowName(workflow) {
+			writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflowName, "invalid workflow name")
+			return
+		}
+		terminalOnly := false
+		if value := r.URL.Query().Get("terminalOnly"); value != "" {
+			terminalOnly, err = strconv.ParseBool(value)
+			if err != nil {
+				writeJSONError(w, http.StatusBadRequest, errorCodeInvalidWorkflow, "terminalOnly must be true or false")
+				return
+			}
+		}
 
 		exists, err := projectExists(db, projectName)
 		if err != nil {
@@ -206,7 +220,7 @@ func handleListWorkflowRuns(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
-		runs, err := listWorkflowRuns(r.Context(), db, projectName, limit)
+		runs, err := listFilteredWorkflowRuns(r.Context(), db, projectName, workflow, terminalOnly, limit)
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, errorCodeWorkflowFailed, "failed to list workflow runs")
 			return

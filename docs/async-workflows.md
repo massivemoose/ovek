@@ -148,3 +148,7 @@ Definition updates are complete replacements: omitting command/argument flags on
 Runs from older databases retain image defaults; an upgrade does not populate their fields from the latest definition. CLI definition/run status displays the stored executable and JSON argument array, or “image default.” Application execution authorization, duplicate prevention and scheduling windows remain application responsibilities.
 
 For combined app-to-Brain networking, shared SQLite/file, scoped-token, private-pull and real-reboot acceptance, see [Podman hosting acceptance](podman-testing.md#combined-hosting-acceptance). The fixture performs no external operations.
+
+### Bounded workflow history for dashboards
+
+`GET /v1/projects/{project}/workflow-runs?workflow={name}&limit=1` returns the newest run for one workflow. Add `terminalOnly=true` to select only succeeded, failed, skipped, canceled or timed-out runs. Filters apply in SQL before the limit, preserving project authorization; unknown names return empty history. Results retain creation-time descending order, with run ID as a deterministic tie breaker. Omitting the new filters preserves project-wide listing. Use separate latest-run and latest-terminal queries when an active run must not hide the previous result. Read-only project tokens with `workflow:read` can use these queries.
