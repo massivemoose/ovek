@@ -17,6 +17,7 @@ func TestNewWorkflowContainerSpec(t *testing.T) {
 		ID:           "run-123",
 		ProjectName:  "demo-app",
 		WorkflowName: "digest",
+		CreatedAt:    "2026-11-18T20:45:00.123456789Z",
 	}
 	spec := newWorkflowContainerSpec(run, "sha256:image-id", projectNetwork{Name: "demo-app-net"}, []string{"PUBLIC_SITE_URL=https://example.com"}, "/tmp/payload.json", "/test/projects/demo-app/data")
 
@@ -33,6 +34,7 @@ func TestNewWorkflowContainerSpec(t *testing.T) {
 		"OVEK_PROJECT=demo-app",
 		"OVEK_WORKFLOW=digest",
 		"OVEK_WORKFLOW_RUN_ID=run-123",
+		"OVEK_WORKFLOW_RUN_CREATED_AT=2026-11-18T20:45:00.123456789Z",
 		"OVEK_WORKFLOW_PAYLOAD_FILE=/var/run/ovek/workflow-payload.json",
 		"PUBLIC_SITE_URL=https://example.com",
 	}
@@ -201,5 +203,22 @@ func TestDockerRuntimeCreateWorkflowContainerEnsuresProjectNetwork(t *testing.T)
 	}
 	if client.containerCreateConfig.Image != "ghcr.io/example/digest:latest" {
 		t.Fatalf("expected source image fallback, got %q", client.containerCreateConfig.Image)
+	}
+}
+
+func TestWorkflowQueueTimestampCannotBeOverridden(t *testing.T) {
+	run := workflowRun{CreatedAt: "2026-11-17T20:45:00Z", StartedAt: "2026-11-18T20:45:00Z"}
+	env := workflowContainerEnv(run, []string{"OVEK_WORKFLOW_RUN_CREATED_AT=forged", "CUSTOM=value"})
+	count := 0
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "OVEK_WORKFLOW_RUN_CREATED_AT=") {
+			count++
+			if entry != "OVEK_WORKFLOW_RUN_CREATED_AT="+run.CreatedAt {
+				t.Fatalf("queue timestamp replaced: %s", entry)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("timestamp count = %d", count)
 	}
 }

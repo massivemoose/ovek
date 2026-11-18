@@ -37,9 +37,16 @@ func workflowContainerEnv(run workflowRun, env []string) []string {
 		"OVEK_PROJECT=" + run.ProjectName,
 		"OVEK_WORKFLOW=" + run.WorkflowName,
 		"OVEK_WORKFLOW_RUN_ID=" + run.ID,
+		"OVEK_WORKFLOW_RUN_CREATED_AT=" + run.CreatedAt,
 		"OVEK_WORKFLOW_PAYLOAD_FILE=" + workflowPayloadContainerPath,
 	}...)
-	return append(builtins, env...)
+	for _, entry := range env {
+		// The persisted queue timestamp must not be replaced by project configuration.
+		if key, _, _ := strings.Cut(entry, "="); key != "OVEK_WORKFLOW_RUN_CREATED_AT" {
+			builtins = append(builtins, entry)
+		}
+	}
+	return builtins
 }
 
 func newWorkflowContainerSpec(run workflowRun, imageRef string, network projectNetwork, env []string, payloadHostPath string, dataHostPath string) workflowContainerSpec {

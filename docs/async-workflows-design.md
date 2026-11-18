@@ -122,6 +122,7 @@ Workflow runs also receive metadata:
 OVEK_PROJECT=<project>
 OVEK_WORKFLOW=<workflow>
 OVEK_WORKFLOW_RUN_ID=<run-id>
+OVEK_WORKFLOW_RUN_CREATED_AT=<persisted-UTC-RFC3339-timestamp>
 ```
 
 Project env/secrets are captured at workflow run creation time using the same revision model as capsule runs. Logs should reuse the existing persisted log and secret-redaction behavior.

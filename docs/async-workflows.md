@@ -74,6 +74,7 @@ POCKETBASE_URL=http://db:8090
 OVEK_PROJECT=<project>
 OVEK_WORKFLOW=<workflow>
 OVEK_WORKFLOW_RUN_ID=<run-id>
+OVEK_WORKFLOW_RUN_CREATED_AT=<persisted-UTC-RFC3339-timestamp>
 OVEK_WORKFLOW_PAYLOAD_FILE=/var/run/ovek/workflow-payload.json
 ```
 
@@ -152,3 +153,5 @@ For combined app-to-Brain networking, shared SQLite/file, scoped-token, private-
 ### Bounded workflow history for dashboards
 
 `GET /v1/projects/{project}/workflow-runs?workflow={name}&limit=1` returns the newest run for one workflow. Add `terminalOnly=true` to select only succeeded, failed, skipped, canceled or timed-out runs. Filters apply in SQL before the limit, preserving project authorization; unknown names return empty history. Results retain creation-time descending order, with run ID as a deterministic tie breaker. Omitting the new filters preserves project-wide listing. Use separate latest-run and latest-terminal queries when an active run must not hide the previous result. Read-only project tokens with `workflow:read` can use these queries.
+
+`OVEK_WORKFLOW_RUN_CREATED_AT` is the immutable run creation timestamp from the durable queue, including fractional seconds when present. It stays unchanged through queue waiting and container provisioning. It is not the container start time or a guarantee that the job is fresh; applications must apply their own admission policy. Project environment configuration cannot override reserved `OVEK_` names.
