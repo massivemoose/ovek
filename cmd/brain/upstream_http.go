@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -41,7 +42,15 @@ func (transport runtimeControlTransport) RoundTrip(request *http.Request) (*http
 	if strings.HasSuffix(path, "/wait") || strings.HasSuffix(path, "/logs") || strings.HasSuffix(path, "/images/create") {
 		return transport.base.RoundTrip(request)
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), transport.timeout)
+	timeout := transport.timeout
+	// A workflow's bounded SIGTERM grace may exceed the ordinary control request limit.
+	if request.Method == http.MethodPost && strings.Contains(path, "/containers/") && strings.HasSuffix(path, "/stop") {
+		seconds, err := strconv.Atoi(request.URL.Query().Get("t"))
+		if err == nil && seconds >= 0 && seconds <= workflowStopTimeoutSeconds {
+			timeout = max(timeout, time.Duration(seconds)*time.Second+5*time.Second)
+		}
+	}
+	ctx, cancel := context.WithTimeout(request.Context(), timeout)
 	response, err := transport.base.RoundTrip(request.Clone(ctx))
 	if err != nil {
 		cancel()

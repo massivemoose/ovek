@@ -11,7 +11,7 @@ import (
 )
 
 const brainDrainTimeout = 30 * time.Second
-const brainForcedCleanupTimeout = 10 * time.Second
+const brainForcedCleanupTimeout = 60 * time.Second
 
 var errBrainShutdownIncomplete = errors.New("Brain shutdown cleanup did not complete")
 

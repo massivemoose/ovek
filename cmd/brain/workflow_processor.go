@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/massivemoose/ovek/internal/brainapi"
@@ -15,7 +16,7 @@ import (
 
 const defaultWorkflowRunTimeout = 10 * time.Minute
 
-const workflowCleanupTimeout = 10 * time.Second
+const workflowCleanupTimeout = 55 * time.Second
 
 var errWorkflowCleanupUnconfirmed = errors.New("workflow container cleanup unconfirmed")
 
@@ -129,7 +130,7 @@ func (processor managedWorkflowProcessor) Process(ctx context.Context, run workf
 	if processor.hostDataDir != "" {
 		payloadHostPath = workflowPayloadPath(processor.hostDataDir, run.ID)
 	}
-	containerID, err := processor.runtime.CreateWorkflowContainer(ctx, run, imageRef, runtimeConfig.Env, payloadHostPath)
+	containerID, err := processor.runtime.CreateWorkflowContainer(ctx, run, imageRef, workflowExecutionEnv(runtimeConfig.Env, time.Now().Add(timeout)), payloadHostPath)
 	if err != nil {
 		return result, fmt.Errorf("create workflow container: %w", err)
 	}
@@ -256,4 +257,15 @@ func writeWorkflowPayloadFile(dataDir string, run workflowRun) (path string, err
 		return "", err
 	}
 	return workflowPayloadPath(dataDir, run.ID), nil
+}
+
+// Calculate before container creation so provisioning/start latency can only shorten the app budget.
+func workflowExecutionEnv(env []string, deadline time.Time) []string {
+	result := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if key, _, _ := strings.Cut(entry, "="); key != "OVEK_WORKFLOW_RUN_DEADLINE" {
+			result = append(result, entry)
+		}
+	}
+	return append(result, "OVEK_WORKFLOW_RUN_DEADLINE="+deadline.UTC().Format(time.RFC3339Nano))
 }

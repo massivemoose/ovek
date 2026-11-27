@@ -22,7 +22,7 @@ services:
     image: "${OVEK_BRAIN_IMAGE:?OVEK_BRAIN_IMAGE is required}"
     container_name: brain
     restart: unless-stopped
-    stop_grace_period: 60s
+    stop_grace_period: 120s
     ports:
       - "127.0.0.1:8081:8081"
     security_opt:

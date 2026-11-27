@@ -66,8 +66,13 @@ func TestManagedWorkflowProcessorRunsContainerWithProjectServicesAndEnv(t *testi
 		t.Fatalf("expected payload file contents, got %q", string(payloadBytes))
 	}
 	wantEnv := []string{"API_TOKEN=secret-token", "PUBLIC_SITE_URL=https://example.com"}
-	if !reflect.DeepEqual(runtime.createEnv, wantEnv) {
+	if len(runtime.createEnv) != 3 || !reflect.DeepEqual(runtime.createEnv[:2], wantEnv) {
 		t.Fatalf("expected project config env, got %#v", runtime.createEnv)
+	}
+	deadlineText := strings.TrimPrefix(runtime.createEnv[2], "OVEK_WORKFLOW_RUN_DEADLINE=")
+	deadline, parseErr := time.Parse(time.RFC3339Nano, deadlineText)
+	if parseErr != nil || time.Until(deadline) > defaultWorkflowRunTimeout || time.Until(deadline) < defaultWorkflowRunTimeout-5*time.Second {
+		t.Fatal("resolved processor deadline missing or inconsistent")
 	}
 	if runtime.startContainerID != "workflow-container-123" || runtime.waitContainerID != "workflow-container-123" || runtime.removeContainerID != "workflow-container-123" {
 		t.Fatalf("expected lifecycle to target created container, got runtime=%#v", runtime)
@@ -214,4 +219,21 @@ func (runtime *recordingWorkflowExecutionRuntime) StopWorkflowContainer(_ contex
 func (runtime *recordingWorkflowExecutionRuntime) RemoveWorkflowContainer(_ context.Context, containerID string) error {
 	runtime.removeContainerID = containerID
 	return nil
+}
+
+func TestWorkflowExecutionDeadlineOverridesReservedConfig(t *testing.T) {
+	deadline := time.Now().Add(time.Minute).UTC()
+	env := workflowExecutionEnv([]string{"CUSTOM=value", "OVEK_WORKFLOW_RUN_DEADLINE=forged"}, deadline)
+	if !reflect.DeepEqual(env, []string{"CUSTOM=value", "OVEK_WORKFLOW_RUN_DEADLINE=" + deadline.Format(time.RFC3339Nano)}) {
+		t.Fatal("deadline overridden")
+	}
+}
+
+func TestWorkflowShutdownBudgetsNest(t *testing.T) {
+	if workflowStopTimeoutSeconds < 45 || workflowCleanupTimeout <= time.Duration(workflowStopTimeoutSeconds)*time.Second || brainForcedCleanupTimeout <= workflowCleanupTimeout {
+		t.Fatal("workflow cleanup grace truncated")
+	}
+	if brainDrainTimeout+brainForcedCleanupTimeout >= 120*time.Second {
+		t.Fatal("compose stop grace must exceed complete Brain shutdown")
+	}
 }

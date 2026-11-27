@@ -288,3 +288,30 @@ func TestPocketBaseProxySetupIsBoundedButTransfersAreNotTimedOut(t *testing.T) {
 		t.Fatalf("header deadline limited response transfer: %q %v", data, err)
 	}
 }
+
+func TestWorkflowStopControlDeadlineFitsGraceAndHonorsParent(t *testing.T) {
+	for _, tc := range []struct {
+		query  string
+		parent time.Duration
+		want   time.Duration
+	}{
+		{"45", time.Minute, 50 * time.Second}, {"45", time.Second, time.Second}, {"5", time.Minute, upstreamControlTimeout}, {"-1", time.Minute, upstreamControlTimeout}, {"999999", time.Minute, upstreamControlTimeout},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), tc.parent)
+		transport := runtimeControlTransport{timeout: upstreamControlTimeout, base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			deadline, ok := r.Context().Deadline()
+			remaining := time.Until(deadline)
+			if !ok || remaining > tc.want || remaining < tc.want-time.Second/2 {
+				t.Fatalf("stop t=%s parent=%s remaining=%s want=%s", tc.query, tc.parent, remaining, tc.want)
+			}
+			return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})}
+		request, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://fixture/v1.41/containers/fixture/stop?t="+tc.query, nil)
+		response, err := transport.RoundTrip(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		cancel()
+	}
+}

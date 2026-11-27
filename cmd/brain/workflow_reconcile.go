@@ -6,10 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
 
-const workflowRecoveryTimeout = 30 * time.Second
+const workflowRecoveryTimeout = workflowCleanupTimeout
 
 type workflowContainerRuntime struct {
 	ID      string
