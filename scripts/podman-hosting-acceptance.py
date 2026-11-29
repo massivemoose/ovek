@@ -186,7 +186,7 @@ def prepare():
         check((bins / name).is_file(), f"missing {name} binary")
     # Every required public package is pulled, even if cached. A failed pull is fatal.
     (ROOT / "anonymous-auth.private.json").write_text(json.dumps({"auths":{}}))
-    for image in ("docker.io/library/debian:bookworm-slim", "docker.io/library/registry:2", "ghcr.io/massivemoose/ovek-pocketbase:v0.38.1", "ghcr.io/massivemoose/ovek-signup-example:latest"):
+    for image in ("docker.io/library/debian:bookworm-slim", "docker.io/library/registry:2", "ghcr.io/massivemoose/ovek-pocketbase:v0.42.3", "ghcr.io/massivemoose/ovek-signup-example:latest"):
         podman("pull", "--authfile", str(ROOT / "anonymous-auth.private.json"), image)
     verify_context_privacy()
     if not podman("network", "ls", "--filter", "name=^ovek-net$", "--format", "{{.Name}}"):
@@ -299,7 +299,7 @@ def prepare():
     STATE["fixtureSHA256"] = hashlib.sha256((bins / "fixture").read_bytes()).hexdigest()
     STATE["cliSHA256"] = hashlib.sha256((bins / "ovek").read_bytes()).hexdigest()
     STATE["imageID"] = podman("image", "inspect", "localhost/hosting-brain:acceptance", "--format", "{{.Id}}")
-    STATE["images"] = {image:podman("image","inspect",image,"--format","{{.Id}} {{json .RepoDigests}}") for image in (REGISTRY+"/hosting:v1",REGISTRY+"/hosting:v2","ghcr.io/massivemoose/ovek-pocketbase:v0.38.1","ghcr.io/massivemoose/ovek-signup-example:latest")}
+    STATE["images"] = {image:podman("image","inspect",image,"--format","{{.Id}} {{json .RepoDigests}}") for image in (REGISTRY+"/hosting:v1",REGISTRY+"/hosting:v2","ghcr.io/massivemoose/ovek-pocketbase:v0.42.3","ghcr.io/massivemoose/ovek-signup-example:latest")}
     STATE["sourceRevision"] = os.environ.get("GITHUB_SHA", os.environ.get("OVEK_HOSTING_SOURCE_REVISION","uncommitted working copy"))
     save()
     podman("stop", "hosting-brain")

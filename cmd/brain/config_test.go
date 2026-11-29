@@ -62,7 +62,7 @@ func TestLoadConfigReadsAPIKey(t *testing.T) {
 	if cfg.PocketBaseImage != defaultPocketBaseImage {
 		t.Fatalf("expected PocketBase image %q, got %q", defaultPocketBaseImage, cfg.PocketBaseImage)
 	}
-	if cfg.PocketBaseImage != "ghcr.io/massivemoose/ovek-pocketbase:v0.38.1" {
+	if cfg.PocketBaseImage != "ghcr.io/massivemoose/ovek-pocketbase:v0.42.3" {
 		t.Fatalf("expected pinned Ovek PocketBase image, got %q", cfg.PocketBaseImage)
 	}
 	if cfg.TraefikDynamicConfigDir != defaultTraefikDynamicConfigDir {

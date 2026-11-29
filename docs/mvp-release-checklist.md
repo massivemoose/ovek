@@ -31,9 +31,9 @@ Use this checklist before asking public MVP users for feedback on Ovek's capsule
 ## Managed PocketBase Image
 
 - [ ] Confirm the PocketBase image workflow published the pinned runtime image:
-  `ghcr.io/massivemoose/ovek-pocketbase:v0.38.1`
+  `ghcr.io/massivemoose/ovek-pocketbase:v0.42.3`
 - [ ] Pull the PocketBase image anonymously from a clean host:
-  `podman pull ghcr.io/massivemoose/ovek-pocketbase:v0.38.1`
+  `podman pull ghcr.io/massivemoose/ovek-pocketbase:v0.42.3`
 - [ ] Confirm the GHCR PocketBase package is public before asking friends to run `ovek db init`.
 
 ## Fresh VPS Trial

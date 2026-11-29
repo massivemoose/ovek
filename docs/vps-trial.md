@@ -21,7 +21,7 @@ On a fresh Ubuntu VPS:
 
 Expected: `ovek.service` is enabled and running, `podman-restart.service` is enabled for reboot recovery, the runtime-only stack pulls and starts Brain and Traefik, the pinned PocketBase image is available for managed databases, and the read-only preflight check passes through Brain's private readiness endpoint. The default VPS stack always runs Brain with production authentication, disables Traefik's insecure API/dashboard, publishes no dashboard port, does not build Brain locally, and does not start server-side builder services.
 
-By default, the installer pulls `ghcr.io/massivemoose/ovek-brain:<current-git-sha>` and uses `ghcr.io/massivemoose/ovek-pocketbase:v0.38.1` for managed project databases. To test different published images, set `OVEK_BRAIN_IMAGE` or `OVEK_POCKETBASE_IMAGE` when running the installer.
+By default, the installer pulls `ghcr.io/massivemoose/ovek-brain:<current-git-sha>` and uses `ghcr.io/massivemoose/ovek-pocketbase:v0.42.3` for managed project databases. To test different published images, set `OVEK_BRAIN_IMAGE` or `OVEK_POCKETBASE_IMAGE` when running the installer.
 
 On success, the installer prints the next preflight, SSH tunnel, and laptop auth bootstrap commands. Re-running the installer preserves existing `/etc/ovek/ovek.env` secrets and existing runtime data under `/var/lib/ovek`, then force-recreates Brain and Traefik from the current production compose file. Existing auth-mode or development API-key entries in the preserved env file are ignored by the production stack. An older installation that relied on development auth must bootstrap its production owner after upgrading.
 
@@ -301,3 +301,9 @@ Initial hosting qualification is Linux/amd64 with rootful Podman. Use [combined 
 ### Infrastructure image qualification
 
 The production compose uses the Ovek Traefik image, built from a digest-pinned supported upstream release with available Alpine package updates. Set `OVEK_TRAEFIK_IMAGE` to the qualified published digest when installing; the installer records the selection in its service configuration. Existing saved image overrides are preserved. Build with `podman build --platform linux/amd64 -f Dockerfile.traefik -t <TRAEFIK_IMAGE> .` and publish only after scan and routing/TLS/isolation acceptance. The `traefik-image` workflow prepares version and source-SHA tags; availability of a tag does not qualify it for production.
+
+### PocketBase upgrades
+
+The fresh-install image is PocketBase 0.42.3, downloaded from the maintainer's new release host with its release checksum verified during the image build. Existing installer environment files retain their saved `POCKETBASE_IMAGE`; reinstalling does not select a database upgrade for them.
+
+Before changing an existing project's PocketBase image, back up the database and uploaded files, rehearse the upgrade on an isolated copy, and test its application. Versions after 0.38 change JSON handling and reject unknown or expired Authorization tokens; custom hooks, migrations and clients need separate checks. Roll back by restoring the pre-upgrade backup with its matching old image, rather than starting an old binary against migrated data. See the [vendor documentation and changelog](https://pocketbase.io/docs/). The known upstream image-thumbnail resource-exhaustion limitation remains; Algo Moose's migration uses database mode `none`.

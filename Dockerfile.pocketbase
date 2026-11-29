@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM alpine:3.22 AS fetch
+FROM --platform=$BUILDPLATFORM alpine:3.24.4 AS fetch
 
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
-ARG PB_VERSION=0.38.1
+ARG PB_VERSION=0.42.3
 
 RUN apk add --no-cache ca-certificates curl unzip
 
@@ -17,7 +17,7 @@ RUN set -eux; \
 		*) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
 	esac; \
 	archive="pocketbase_${PB_VERSION}_${TARGETOS}_${pb_arch}.zip"; \
-	base_url="https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}"; \
+	base_url="https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v${PB_VERSION}"; \
 	curl -fsSLO "${base_url}/checksums.txt"; \
 	curl -fsSLO "${base_url}/${archive}"; \
 	checksum_line="$(grep " ${archive}$" checksums.txt)"; \

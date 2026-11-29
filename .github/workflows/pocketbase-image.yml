@@ -15,7 +15,7 @@ permissions:
 
 env:
   POCKETBASE_IMAGE: ghcr.io/massivemoose/ovek-pocketbase
-  POCKETBASE_VERSION: 0.38.1
+  POCKETBASE_VERSION: 0.42.3
 
 jobs:
   publish:
