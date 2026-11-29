@@ -1,0 +1,7 @@
+FROM docker.io/library/traefik:v3.7.20@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+
+# Keep the supported upstream binary while applying available runtime OS fixes.
+RUN apk upgrade --no-cache
+
+LABEL org.opencontainers.image.source="https://github.com/massivemoose/ovek"
+LABEL org.opencontainers.image.version="v3.7.20"

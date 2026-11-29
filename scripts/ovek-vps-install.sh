@@ -14,7 +14,7 @@ pocketbase_image_default="ghcr.io/massivemoose/ovek-pocketbase:v0.38.1"
 pocketbase_image_legacy="docker.io/elestio/pocketbase:latest"
 pocketbase_image="${OVEK_POCKETBASE_IMAGE:-${pocketbase_image_default}}"
 vps_compose_file="podman-compose.vps.yml"
-traefik_image="docker.io/library/traefik:v3.6"
+traefik_image="${OVEK_TRAEFIK_IMAGE:-ghcr.io/massivemoose/ovek-traefik:v3.7.20}"
 
 log() {
 	printf '==> %s\n' "$*"
@@ -226,6 +226,7 @@ OVEK_SECRETS_KEY=${secrets_key}
 RUNTIME_ENGINE=podman
 RUNTIME_HOST=unix:///run/podman/podman.sock
 POCKETBASE_IMAGE=${pocketbase_image}
+OVEK_TRAEFIK_IMAGE=${traefik_image}
 OVEK_WORKFLOW_RUN_TIMEOUT=${OVEK_WORKFLOW_RUN_TIMEOUT:-10m}
 OVEK_PUBLIC_BASE_DOMAIN=${OVEK_PUBLIC_BASE_DOMAIN:-}
 OVEK_PUBLIC_APPS_ENABLED=${OVEK_PUBLIC_APPS_ENABLED:-false}
@@ -243,7 +244,7 @@ EOF
 	rm -f "${tmp_file}"
 }
 
-load_pocketbase_image_from_env() {
+load_runtime_images_from_env() {
 	if [ ! -f "${env_file}" ]; then
 		return
 	fi
@@ -251,6 +252,10 @@ load_pocketbase_image_from_env() {
 	env_pocketbase_image="$(run_sudo awk -F= '$1 == "POCKETBASE_IMAGE" {print substr($0, index($0, "=") + 1)}' "${env_file}" | tail -n 1)"
 	if [ -n "${env_pocketbase_image}" ]; then
 		pocketbase_image="${env_pocketbase_image}"
+	fi
+	env_traefik_image="$(run_sudo awk -F= '$1 == "OVEK_TRAEFIK_IMAGE" {print substr($0, index($0, "=") + 1)}' "${env_file}" | tail -n 1)"
+	if [ -n "${env_traefik_image}" ]; then
+		traefik_image="${env_traefik_image}"
 	fi
 }
 
@@ -297,6 +302,7 @@ RemainAfterExit=yes
 WorkingDirectory=${install_dir}
 EnvironmentFile=${env_file}
 Environment=OVEK_BRAIN_IMAGE=${brain_image}
+Environment=OVEK_TRAEFIK_IMAGE=${traefik_image}
 ExecStartPre=/usr/bin/mkdir -p ${data_dir}/projects ${data_dir}/traefik/dynamic ${data_dir}/traefik/acme ${data_dir}/job-logs
 ExecStartPre=/usr/bin/chmod 0700 ${data_dir}/traefik/acme
 ExecStartPre=/usr/bin/touch ${data_dir}/traefik/acme/acme.json ${data_dir}/traefik/acme/acme-staging.json
@@ -356,7 +362,7 @@ main() {
 	ensure_podman
 	install_runtime_files
 	write_env_file
-	load_pocketbase_image_from_env
+	load_runtime_images_from_env
 	pull_runtime_images
 	write_systemd_unit
 	start_service

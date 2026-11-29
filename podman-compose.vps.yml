@@ -1,6 +1,6 @@
 services:
   traefik:
-    image: docker.io/library/traefik:v3.6
+    image: "${OVEK_TRAEFIK_IMAGE:-ghcr.io/massivemoose/ovek-traefik:v3.7.20}"
     container_name: traefik
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/usr/local/bin/ovek-traefik-entrypoint"]
