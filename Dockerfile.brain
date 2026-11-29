@@ -1,4 +1,6 @@
-FROM golang:1.26.11-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS build
+
+ARG TARGETARCH
 
 WORKDIR /src
 
@@ -7,14 +9,13 @@ RUN go mod download
 
 COPY cmd/brain ./cmd/brain
 COPY internal ./internal
-RUN CGO_ENABLED=0 go build -o /out/brain ./cmd/brain
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o /out/brain ./cmd/brain
+RUN mkdir -p /out/rootfs/tmp && chmod 1777 /out/rootfs/tmp
 
-FROM debian:bookworm-slim
+FROM scratch
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /out/rootfs/ /
 COPY --from=build /out/brain /usr/local/bin/brain
 
 EXPOSE 8081

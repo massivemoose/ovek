@@ -10,6 +10,8 @@ ovek run <project> <capsule-ref>
 
 Brain is the control plane that runs on the VPS. It receives CLI/API requests, stores project state, pulls capsule images through Podman, creates app containers, optionally creates managed per-project PocketBase sidecars, writes Traefik routing config, injects env/secrets, waits for readiness, streams logs, and cleans up managed resources.
 
+The production Brain image contains the static Go executable, CA certificates and a writable temporary directory. Timezone data is embedded in the executable. Run diagnostics from the host; this image has no shell or package manager. Legacy source builds use the separate `Dockerfile.brain.builder` image with their required tools.
+
 The VPS runtime is Podman-first. Ovek uses Podman as the supported runtime path for the public MVP. Docker can still be used by users or CI systems to build OCI images before publishing them, but Docker is not a supported Ovek runtime.
 
 App containers are expected to:
