@@ -222,6 +222,7 @@ write_env_file() {
 	tmp_file="$(mktemp)"
 	cat >"${tmp_file}" <<EOF
 OVEK_AUTH_MODE=prod
+OVEK_RECOVERY_MODE=${OVEK_RECOVERY_MODE:-false}
 OVEK_SECRETS_KEY=${secrets_key}
 RUNTIME_ENGINE=podman
 RUNTIME_HOST=unix:///run/podman/podman.sock

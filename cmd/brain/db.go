@@ -327,6 +327,19 @@ CREATE TABLE project_tokens (
 );
 CREATE INDEX idx_project_tokens_project ON project_tokens(project_name,created_at DESC);
 `},
+	{version: 17, name: "persist recovery execution hold", upSQL: `
+CREATE TABLE recovery_state (
+ id INTEGER PRIMARY KEY CHECK (id = 1),
+ held INTEGER NOT NULL CHECK (held IN (0, 1))
+);
+INSERT INTO recovery_state(id, held) VALUES(1, 0);
+CREATE TRIGGER recovery_jobs BEFORE INSERT ON jobs
+WHEN (SELECT held FROM recovery_state WHERE id = 1) = 1
+BEGIN SELECT RAISE(ABORT, 'Brain recovery hold'); END;
+CREATE TRIGGER recovery_workflows BEFORE INSERT ON workflow_runs
+WHEN (SELECT held FROM recovery_state WHERE id = 1) = 1
+BEGIN SELECT RAISE(ABORT, 'Brain recovery hold'); END;
+`},
 }
 
 func openBrainDB(dataDir string) (*sql.DB, error) {

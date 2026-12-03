@@ -6,6 +6,23 @@ import (
 	"time"
 )
 
+func TestLoadConfigRecoveryMode(t *testing.T) {
+	t.Setenv("OVEK_AUTH_MODE", authModeProd)
+	for _, value := range []string{"true", "false", "invalid"} {
+		t.Setenv("OVEK_RECOVERY_MODE", value)
+		cfg, err := loadConfig()
+		if value == "invalid" {
+			if err == nil {
+				t.Fatal("invalid recovery mode was accepted")
+			}
+			continue
+		}
+		if err != nil || cfg.RecoveryMode != (value == "true") {
+			t.Fatalf("recovery mode %q: cfg=%v err=%v", value, cfg.RecoveryMode, err)
+		}
+	}
+}
+
 func TestLoadConfigRequiresAPIKey(t *testing.T) {
 	t.Setenv("OVEK_AUTH_MODE", authModeDev)
 	t.Setenv("BRAIN_API_KEY", "")

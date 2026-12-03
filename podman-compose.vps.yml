@@ -29,6 +29,7 @@ services:
       - "label=disable"
     environment:
       - OVEK_AUTH_MODE=prod
+      - OVEK_RECOVERY_MODE=${OVEK_RECOVERY_MODE:-false}
       - OVEK_SECRETS_KEY=${OVEK_SECRETS_KEY:-}
       - RUNTIME_ENGINE=${RUNTIME_ENGINE:-podman}
       - RUNTIME_HOST=${RUNTIME_HOST:-unix:///run/podman/podman.sock}

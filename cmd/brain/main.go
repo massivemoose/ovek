@@ -45,6 +45,14 @@ func runBrain(ctx context.Context) (resultErr error) {
 		}
 	}()
 
+	recovery, err := requireRecovery(ctx, db, cfg.RecoveryMode)
+	if err != nil {
+		return fmt.Errorf("read recovery state: %w", err)
+	}
+	if recovery {
+		return serveRecovery(ctx, cfg, db)
+	}
+
 	secretCipher, err := loadSecretCipher(cfg.DataDir)
 	if err != nil {
 		return fmt.Errorf("failed to load secret key: %v", err)

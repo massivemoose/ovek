@@ -25,6 +25,7 @@ const defaultAppBrainURL = "http://brain:8081"
 const defaultPodmanRuntimeHost = "unix:///run/podman/podman.sock"
 
 type config struct {
+	RecoveryMode             bool
 	AuthMode                 string
 	BrainAPIKey              string
 	DataDir                  string
@@ -50,6 +51,14 @@ type config struct {
 }
 
 func loadConfig() (config, error) {
+	recoveryMode := false
+	if value := strings.TrimSpace(os.Getenv("OVEK_RECOVERY_MODE")); value != "" {
+		var err error
+		recoveryMode, err = strconv.ParseBool(value)
+		if err != nil {
+			return config{}, errors.New("OVEK_RECOVERY_MODE must be a boolean")
+		}
+	}
 	authMode := strings.TrimSpace(os.Getenv("OVEK_AUTH_MODE"))
 	if authMode == "" {
 		authMode = defaultAuthMode
@@ -195,6 +204,7 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
+		RecoveryMode:             recoveryMode,
 		AuthMode:                 authMode,
 		BrainAPIKey:              apiKey,
 		DataDir:                  defaultDataDir,
