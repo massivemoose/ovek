@@ -8,18 +8,25 @@ on:
     paths:
       - ".github/workflows/traefik-image.yml"
       - "Dockerfile.traefik"
+      - ".github/workflows/source-checks.yml"
 
 permissions:
   contents: read
-  packages: write
 
 env:
   TRAEFIK_IMAGE: ghcr.io/massivemoose/ovek-traefik
   TRAEFIK_VERSION: 3.7.20
 
 jobs:
+  verify:
+    uses: ./.github/workflows/source-checks.yml
+
   publish:
+    needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Check out repository

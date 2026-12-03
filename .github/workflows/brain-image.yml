@@ -8,14 +8,20 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   BRAIN_IMAGE: ghcr.io/massivemoose/ovek-brain
 
 jobs:
+  verify:
+    uses: ./.github/workflows/source-checks.yml
+
   publish:
+    needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Check out repository

@@ -8,18 +8,25 @@ on:
     paths:
       - ".github/workflows/pocketbase-image.yml"
       - "Dockerfile.pocketbase"
+      - ".github/workflows/source-checks.yml"
 
 permissions:
   contents: read
-  packages: write
 
 env:
   POCKETBASE_IMAGE: ghcr.io/massivemoose/ovek-pocketbase
   POCKETBASE_VERSION: 0.42.3
 
 jobs:
+  verify:
+    uses: ./.github/workflows/source-checks.yml
+
   publish:
+    needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Check out repository
