@@ -99,6 +99,17 @@ an approved protected off-host copy. Restore to an empty isolated host, verify
 archive integrity before extraction, start held, and check authentication,
 decryption, project/workflow history, shared app state and PocketBase contents.
 Runtime identities must be rebuilt through supported lifecycle operations.
+The VPS installer exports the resolved `OVEK_DATA_DIR` to compose so project
+data mounts and workflow payload paths use the actual host directory, even when
+the installation's `brain_data` link points there. Preserve that setting for
+custom data roots; mount safety checks require matching host/container paths.
+Direct VPS compose invocations must also set `OVEK_DATA_DIR` to that resolved
+directory. Compose fails before startup when it is omitted.
+Existing managed containers retain their old bind definitions. If they still
+refer to the `brain_data` alias, verify ownership and the physical data directory,
+stop the writer and snapshot its data before recreating that container with the
+canonical bind. Preserve the data directory and use supported app redeployment;
+do not edit deployment records to invent new runtime identities.
 An existing host/container restart is not a clean-host reboot acceptance test.
 Recurring backup storage, key recovery, retention, RPO/RTO and operator ownership
 still require a completed drill and signoff.

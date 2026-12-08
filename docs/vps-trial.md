@@ -25,6 +25,8 @@ By default, the installer pulls `ghcr.io/massivemoose/ovek-brain:<current-git-sh
 
 On success, the installer prints the next preflight, SSH tunnel, and laptop auth bootstrap commands. Re-running the installer preserves existing `/etc/ovek/ovek.env` secrets and existing runtime data under `/var/lib/ovek`, then force-recreates Brain and Traefik from the current production compose file. Existing auth-mode or development API-key entries in the preserved env file are ignored by the production stack. An older installation that relied on development auth must bootstrap its production owner after upgrading.
 
+The installed service exports the resolved `OVEK_DATA_DIR` so Podman bind sources and Brain's host paths agree, including custom data roots. If invoking the VPS compose file directly, set this variable to the absolute, resolved location of the existing data; omission fails before startup. The `brain_data` symlink is retained for compatibility.
+
 If the preflight reports that sudo cannot run non-interactively:
 
 1. `sudo -v`

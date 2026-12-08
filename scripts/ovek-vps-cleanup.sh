@@ -242,7 +242,7 @@ compose_down() {
 	fi
 
 	log "Stopping VPS runtime stack with compose"
-	run_sudo_best_effort /bin/sh -lc "cd '${install_dir}' && ${compose_cmd} -f '${vps_compose_file}' down"
+	run_sudo_best_effort env OVEK_DATA_DIR="${data_dir}" /bin/sh -lc "cd '${install_dir}' && ${compose_cmd} -f '${vps_compose_file}' down"
 }
 
 remove_containers() {

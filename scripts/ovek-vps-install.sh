@@ -155,6 +155,10 @@ install_runtime_files() {
 			"could not create runtime directories" \
 			"inspect permissions for ${install_dir}, ${config_dir}, and ${data_dir}"
 	fi
+	# Podman reports resolved bind sources; the declared host paths must match.
+	if ! data_dir="$(run_sudo realpath "${data_dir}")"; then
+		fail "could not resolve the data directory"
+	fi
 	if ! run_sudo chmod 0755 "${install_dir}"; then
 		fail "could not set permissions on ${install_dir}"
 	fi
@@ -302,6 +306,7 @@ Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=${install_dir}
 EnvironmentFile=${env_file}
+Environment=OVEK_DATA_DIR=${data_dir}
 Environment=OVEK_BRAIN_IMAGE=${brain_image}
 Environment=OVEK_TRAEFIK_IMAGE=${traefik_image}
 ExecStartPre=/usr/bin/mkdir -p ${data_dir}/projects ${data_dir}/traefik/dynamic ${data_dir}/traefik/acme ${data_dir}/job-logs
@@ -339,7 +344,7 @@ start_service() {
 	fi
 
 	log "Starting ovek.service"
-	if ! run_sudo systemctl enable --now ovek.service; then
+	if ! run_sudo systemctl enable ovek.service || ! run_sudo systemctl restart ovek.service; then
 		fail_with_hints \
 			"ovek.service failed to start" \
 			"inspect: sudo systemctl status ovek.service" \

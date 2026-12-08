@@ -13,8 +13,8 @@ services:
       - "443:443"
     volumes:
       - "./scripts/traefik-vps-entrypoint.sh:/usr/local/bin/ovek-traefik-entrypoint:ro,z"
-      - "./brain_data/traefik/dynamic:/var/lib/ovek/traefik/dynamic:ro,z"
-      - "./brain_data/traefik/acme:/var/lib/ovek/traefik/acme:z"
+      - "${OVEK_DATA_DIR}/traefik/dynamic:/var/lib/ovek/traefik/dynamic:ro,z"
+      - "${OVEK_DATA_DIR}/traefik/acme:/var/lib/ovek/traefik/acme:z"
     networks:
       - ovek-net
 
@@ -33,8 +33,8 @@ services:
       - OVEK_SECRETS_KEY=${OVEK_SECRETS_KEY:-}
       - RUNTIME_ENGINE=${RUNTIME_ENGINE:-podman}
       - RUNTIME_HOST=${RUNTIME_HOST:-unix:///run/podman/podman.sock}
-      - PROJECTS_HOST_DATA_DIR=${PWD}/brain_data/projects
-      - OVEK_HOST_DATA_DIR=${PWD}/brain_data
+      - PROJECTS_HOST_DATA_DIR=${OVEK_DATA_DIR}/projects
+      - OVEK_HOST_DATA_DIR=${OVEK_DATA_DIR}
       - OVEK_WORKFLOW_RUN_TIMEOUT=${OVEK_WORKFLOW_RUN_TIMEOUT:-10m}
       - POCKETBASE_IMAGE=${POCKETBASE_IMAGE:-ghcr.io/massivemoose/ovek-pocketbase:v0.42.3}
       - TRAEFIK_DYNAMIC_CONFIG_DIR=/var/lib/ovek/traefik/dynamic
@@ -45,9 +45,9 @@ services:
       - OVEK_ACME_STAGING=${OVEK_ACME_STAGING:-false}
     volumes:
       - "/run/podman/podman.sock:/run/podman/podman.sock"
-      - "./brain_data:/var/lib/ovek:z"
-      - "${PWD}/brain_data/projects:${PWD}/brain_data/projects:z"
-      - "./brain_data/traefik:/var/lib/ovek/traefik:z"
+      - "${OVEK_DATA_DIR:?OVEK_DATA_DIR must name the absolute host data directory}:/var/lib/ovek:z"
+      - "${OVEK_DATA_DIR}/projects:${OVEK_DATA_DIR}/projects:z"
+      - "${OVEK_DATA_DIR}/traefik:/var/lib/ovek/traefik:z"
     networks:
       - ovek-net
 
