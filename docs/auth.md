@@ -63,6 +63,33 @@ passwords continue to authenticate; verification inputs are capped at 1,024 byte
 before database/hash work. Invalid new passwords return 400 with the policy;
 incorrect current passwords remain generic authentication failures.
 
+## Forgotten Owner Password
+
+Use an administrator shell on the VPS. The reset works offline against the
+existing Brain database, including while a recovery hold is active. It preserves
+projects, encrypted secrets, API keys and workflow settings, revokes outstanding
+reauth tokens, and records an `auth.password_reset` audit event.
+
+Plan a maintenance window, wait for active work to finish, and take a consistent
+[backup](backup-restore.md) with Brain stopped. Keep the stopped service and any
+other Brain instance that uses this database offline until the reset finishes.
+The commands below use Bash with shell tracing disabled and the default VPS
+install paths. Replace
+`/var/lib/ovek` with the resolved data directory for a custom install.
+
+1. `brain_image=$(sudo podman inspect --format '{{.Image}}' brain)`
+2. `sudo systemctl stop ovek.service`
+3. `sudo -v`
+4. `IFS= read -r -s -p 'New Ovek owner password: ' ovek_new_password`
+5. `printf '%s\n' "$ovek_new_password" | sudo -n podman run --rm -i --network=none --pull=never --security-opt label=disable -v /var/lib/ovek:/var/lib/ovek "$brain_image" reset-owner-password`
+6. `unset ovek_new_password`
+7. `sudo systemctl start ovek.service`
+
+Continue after seeing `Owner password reset.` Verify the new password at the next
+owner reauth prompt. If a recovery hold is in place, the reset leaves it in place.
+If the reset reports an error, clear the shell variable and resolve the error
+before bringing the service back.
+
 ## Authentication Failure Limits
 
 Brain allows five failures per connection source within a minute. The fifth

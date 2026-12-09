@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	mobyterm "github.com/moby/term"
 )
 
 const listenAddr = ":8081"
@@ -19,10 +21,30 @@ const listenAddr = ":8081"
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := runBrain(ctx); err != nil {
+	if err := runBrainCommand(ctx, os.Args[1:]); err != nil {
 		log.Printf("brain failed: %v", err)
 		os.Exit(1)
 	}
+}
+
+func runBrainCommand(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return runBrain(ctx)
+	}
+	if len(args) != 1 || args[0] != "reset-owner-password" {
+		return errors.New("usage: brain [reset-owner-password]")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("owner password reset requires root")
+	}
+	if mobyterm.IsTerminal(os.Stdin.Fd()) {
+		return errors.New("pipe the new owner password to stdin without a terminal")
+	}
+	if err := resetOwnerPassword(ctx, defaultDataDir, os.Stdin); err != nil {
+		return err
+	}
+	fmt.Println("Owner password reset.")
+	return nil
 }
 
 func runBrain(ctx context.Context) (resultErr error) {

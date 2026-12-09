@@ -369,13 +369,7 @@ func changeAdminPassword(ctx context.Context, db *sql.DB, principal authPrincipa
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `UPDATE admin_users SET password_hash = ? WHERE id = ?`, passwordHash, principal.UserID); err != nil {
-		return fmt.Errorf("update admin password: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE reauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, now, principal.UserID); err != nil {
-		return fmt.Errorf("revoke reauth tokens after password change: %w", err)
-	}
-	if err := insertAuditLogTx(tx, auditLogRecord{
+	if err := updateAdminPasswordTx(ctx, tx, passwordHash, now, auditLogRecord{
 		UserID:      sql.NullString{String: principal.UserID, Valid: true},
 		APIKeyID:    sql.NullString{String: principal.APIKeyID, Valid: true},
 		EventType:   "auth.password_changed",
@@ -387,8 +381,17 @@ func changeAdminPassword(ctx context.Context, db *sql.DB, principal authPrincipa
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit password change transaction: %w", err)
 	}
-
 	return nil
+}
+
+func updateAdminPasswordTx(ctx context.Context, tx *sql.Tx, passwordHash, now string, event auditLogRecord) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE admin_users SET password_hash = ? WHERE id = ?`, passwordHash, event.UserID.String); err != nil {
+		return fmt.Errorf("update admin password: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE reauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, now, event.UserID.String); err != nil {
+		return fmt.Errorf("revoke reauth tokens after password change: %w", err)
+	}
+	return insertAuditLogTx(tx, event)
 }
 
 func countAdminUsersTx(tx *sql.Tx) (int, error) {
