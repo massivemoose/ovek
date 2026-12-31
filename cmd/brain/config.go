@@ -12,7 +12,7 @@ import (
 const defaultDataDir = "/var/lib/ovek"
 const defaultBuildKitHost = "docker-container://buildkit"
 const defaultProjectsHostDataDir = "/var/lib/ovek/projects"
-const defaultPocketBaseImage = "ghcr.io/massivemoose/ovek-pocketbase:v0.42.3"
+const defaultPocketBaseImage = "ghcr.io/massivemoose/ovek-pocketbase:v0.43.3"
 const defaultBuildRegistryPublishHost = "host.docker.internal:5001"
 const defaultRuntimeRegistryHost = "localhost:5001"
 const defaultRegistryAPIBaseURL = "http://registry:5000"

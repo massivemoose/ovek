@@ -34,7 +34,7 @@ jobs:
         run: sudo podman pull ghcr.io/massivemoose/ovek-signup-example:latest
 
       - name: Check managed PocketBase image
-        run: sudo podman pull ghcr.io/massivemoose/ovek-pocketbase:v0.42.3
+        run: sudo podman pull ghcr.io/massivemoose/ovek-pocketbase:v0.43.3
 
       - name: Set up Go for capsule smoke
         uses: actions/setup-go@v5

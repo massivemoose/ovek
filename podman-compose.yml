@@ -37,7 +37,7 @@ services:
       - PROJECTS_HOST_DATA_DIR=${PWD}/brain_data/projects
       - OVEK_HOST_DATA_DIR=${PWD}/brain_data
       - OVEK_WORKFLOW_RUN_TIMEOUT=${OVEK_WORKFLOW_RUN_TIMEOUT:-10m}
-      - POCKETBASE_IMAGE=${POCKETBASE_IMAGE:-ghcr.io/massivemoose/ovek-pocketbase:v0.42.3}
+      - POCKETBASE_IMAGE=${POCKETBASE_IMAGE:-ghcr.io/massivemoose/ovek-pocketbase:v0.43.3}
       - TRAEFIK_DYNAMIC_CONFIG_DIR=/var/lib/ovek/traefik/dynamic
     volumes:
       - "/run/podman/podman.sock:/run/podman/podman.sock"
