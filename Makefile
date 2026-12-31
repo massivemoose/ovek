@@ -1,8 +1,8 @@
 PODMAN_MACHINE ?= podman-machine-default
 OVEK_VM_DIR ?= /var/home/core/ovek
 PODMAN_VM_REPO ?= $(OVEK_VM_DIR)
-PODMAN_VM_COMPOSE := cd '$(PODMAN_VM_REPO)' && mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs
-PODMAN_VM_BUILDER_COMPOSE := cd '$(PODMAN_VM_REPO)' && mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs brain_data/buildkit brain_data/registry
+PODMAN_VM_COMPOSE := cd '$(PODMAN_VM_REPO)' && sudo mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs
+PODMAN_VM_BUILDER_COMPOSE := cd '$(PODMAN_VM_REPO)' && sudo mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs brain_data/buildkit brain_data/registry
 
 .PHONY: build-cli
 build-cli:
@@ -74,7 +74,7 @@ podman-vm-shell: podman-machine-sync
 
 .PHONY: podman-linux-up
 podman-linux-up:
-	mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs
+	sudo mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs
 	sudo podman compose -f podman-compose.yml up -d --build --force-recreate
 
 .PHONY: podman-linux-smoke
@@ -82,7 +82,7 @@ podman-linux-smoke: podman-linux-builder-smoke
 
 .PHONY: podman-linux-builder-up
 podman-linux-builder-up:
-	mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs brain_data/buildkit brain_data/registry
+	sudo mkdir -p brain_data/projects brain_data/traefik/dynamic brain_data/job-logs brain_data/buildkit brain_data/registry
 	sudo podman compose -f podman-compose.builder.yml up -d --build --force-recreate
 
 .PHONY: podman-linux-builder-smoke
