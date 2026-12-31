@@ -1,7 +1,22 @@
-FROM docker.io/library/traefik:v3.7.23@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968
+FROM docker.io/library/traefik:v3.7.23@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968 AS upstream
 
-# Keep the supported upstream binary while applying available runtime OS fixes.
-RUN apk upgrade --no-cache
+# Both entrypoints need a POSIX shell. Keep BusyBox and the package manager out of the runtime.
+RUN apk add --no-cache dash && \
+    mkdir -p /runtime/etc/apk && cp -r /etc/apk/keys /etc/apk/repositories /runtime/etc/apk/ && \
+    apk --root /runtime --initdb --no-cache add alpine-release musl ca-certificates-bundle tzdata && \
+    apk info -v dash > /runtime/etc/dash-version
+
+FROM scratch
+COPY --from=upstream /runtime/ /
+COPY --from=upstream /usr/bin/dash /bin/sh
+COPY --from=upstream /usr/local/bin/traefik /usr/local/bin/traefik
+COPY --from=upstream /entrypoint.sh /entrypoint.sh
+
+RUN test -s /etc/ssl/certs/ca-certificates.crt && /entrypoint.sh version
+
+EXPOSE 80
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["traefik"]
 
 LABEL org.opencontainers.image.source="https://github.com/massivemoose/ovek"
 LABEL org.opencontainers.image.version="v3.7.23"

@@ -302,7 +302,7 @@ Initial hosting qualification is Linux/amd64 with rootful Podman. Use [combined 
 
 ### Infrastructure image qualification
 
-The production compose uses the Ovek Traefik image, built from a digest-pinned supported upstream release with available Alpine package updates. Set `OVEK_TRAEFIK_IMAGE` to the qualified published digest when installing; the installer records the selection in its service configuration. Existing saved image overrides are preserved. Build with `podman build --platform linux/amd64 -f Dockerfile.traefik -t <TRAEFIK_IMAGE> .` and publish only after scan and routing/TLS/isolation acceptance. The `traefik-image` workflow prepares version and source-SHA tags; availability of a tag does not qualify it for production.
+The production compose uses the Ovek Traefik image, built from a digest-pinned supported upstream release with a minimal Alpine runtime. It includes the Dash shell for the VPS entrypoint, CA certificates and timezone data. Set `OVEK_TRAEFIK_IMAGE` to the qualified published digest when installing; the installer records the selection in its service configuration. Existing saved image overrides are preserved. Build with `podman build --platform linux/amd64 -f Dockerfile.traefik -t <TRAEFIK_IMAGE> .` and publish only after scan and routing/TLS/isolation acceptance. The `traefik-image` workflow prepares version and source-SHA tags; availability of a tag does not qualify it for production.
 
 ### PocketBase upgrades
 
