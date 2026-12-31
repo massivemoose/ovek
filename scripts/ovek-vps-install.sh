@@ -14,7 +14,7 @@ pocketbase_image_default="ghcr.io/massivemoose/ovek-pocketbase:v0.42.3"
 pocketbase_image_legacy="docker.io/elestio/pocketbase:latest"
 pocketbase_image="${OVEK_POCKETBASE_IMAGE:-${pocketbase_image_default}}"
 vps_compose_file="podman-compose.vps.yml"
-traefik_image="${OVEK_TRAEFIK_IMAGE:-ghcr.io/massivemoose/ovek-traefik:v3.7.20}"
+traefik_image="${OVEK_TRAEFIK_IMAGE:-ghcr.io/massivemoose/ovek-traefik:v3.7.23}"
 
 log() {
 	printf '==> %s\n' "$*"

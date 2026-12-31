@@ -15,7 +15,7 @@ permissions:
 
 env:
   TRAEFIK_IMAGE: ghcr.io/massivemoose/ovek-traefik
-  TRAEFIK_VERSION: 3.7.20
+  TRAEFIK_VERSION: 3.7.23
 
 jobs:
   verify:
